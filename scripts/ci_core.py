@@ -16,7 +16,13 @@ import xml.etree.ElementTree as ET
 
 from snapshot_core import validate_dependency_inventory
 
-RUST_VERSION = '1.98.1'
+def rust_channel(root: Path) -> str:
+    """The single declaration of the Rust toolchain version (native-rust/rust-toolchain.toml)."""
+    data = tomllib.loads((root / 'native-rust/rust-toolchain.toml').read_text(encoding='utf-8'))
+    channel = (data.get('toolchain') or {}).get('channel', '')
+    if not channel:
+        raise ValueError('native-rust/rust-toolchain.toml is missing toolchain.channel')
+    return channel
 NATIVE_TARGETS = {
     'x86_64-unknown-linux-gnu': ('Linux', {'x86_64', 'amd64'}, 'libspm_core_native.so'),
     'aarch64-unknown-linux-gnu': ('Linux', {'aarch64', 'arm64'}, 'libspm_core_native.so'),
@@ -232,21 +238,19 @@ def build(args: argparse.Namespace) -> None:
             system, machines, library = NATIVE_TARGETS[args.native_target]
             if platform.system() != system or platform.machine().lower() not in machines:
                 raise ValueError('Native target is not this execution host')
-            toolchain = tomllib.loads((root / 'native-rust/rust-toolchain.toml').read_text(encoding='utf-8'))
-            if toolchain['toolchain']['channel'] != RUST_VERSION:
-                raise ValueError('Rust toolchain pin changed')
+            channel = rust_channel(root)
             flags = os.environ.get('RUSTFLAGS', '') + ' ' + os.environ.get('CARGO_ENCODED_RUSTFLAGS', '')
             if re.search(r'target-cpu(?:=|\s+)native', flags.replace('\x1f', ' ')):
                 raise ValueError('Development-machine native CPU target is forbidden')
-            run(root, output, 'rust-install', ['rustup', 'toolchain', 'install', RUST_VERSION, '--profile', 'minimal',
+            run(root, output, 'rust-install', ['rustup', 'toolchain', 'install', channel, '--profile', 'minimal',
                                              '--component', 'rustfmt', '--component', 'clippy', '--target', args.native_target])
-            version = run(root, output, 'rust-version', ['rustc', '+' + RUST_VERSION, '-vV'])
+            version = run(root, output, 'rust-version', ['rustc', '+' + channel, '-vV'])
             valid_wow64_x86 = (args.native_target == 'i686-pc-windows-msvc'
                                and ('host: x86_64-pc-windows-msvc' in version or 'host: i686-pc-windows-msvc' in version)
                                and runtime_arch == 'x86')
             if not valid_wow64_x86 and 'host: ' + args.native_target not in version:
                 raise ValueError('Rust host does not match the executed native target')
-            cargo = ['cargo', '+' + RUST_VERSION]
+            cargo = ['cargo', '+' + channel]
             manifest = ['--manifest-path', str(root / 'native-rust/Cargo.toml')]
             target = ['--target', args.native_target]
             native_env = dict(os.environ, CARGO_TARGET_DIR=str(root / 'native-rust/target'))
@@ -261,7 +265,7 @@ def build(args: argparse.Namespace) -> None:
             native = root / 'native-rust/target' / args.native_target / 'release' / library
             if not native.is_file():
                 raise ValueError('Native release library missing')
-            native_record = dict(target=args.native_target, rust=RUST_VERSION, host=platform.machine())
+            native_record = dict(target=args.native_target, rust=channel, host=platform.machine())
         wrapper = [str(root / 'gradlew.bat')] if os.name == 'nt' else ['bash', str(root / 'gradlew')]
         gradle = wrapper + ['clean', 'check', 'bundleArtifacts', '--console=plain', '--info', '--no-build-cache',
                             '--no-configuration-cache', '--rerun-tasks', '--dependency-verification', 'strict',

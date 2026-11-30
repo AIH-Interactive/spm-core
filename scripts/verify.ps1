@@ -7,9 +7,10 @@ if($Native){
     $rustRoot=Join-Path $coreRoot 'native-rust'
     $cargoPrefix=@()
     $gnuTools='C:\msys64\ucrt64\bin'
+    $channel=(Select-String -Path (Join-Path $rustRoot 'rust-toolchain.toml') -Pattern '^\s*channel\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
     $toolchains=(& rustup toolchain list) -join "`n"
-    if($IsWindows -and $toolchains -match '1\.98\.1-x86_64-pc-windows-gnu' -and (Test-Path -LiteralPath (Join-Path $gnuTools 'gcc.exe')) -and -not (Get-Command link.exe -ErrorAction SilentlyContinue)){
-        $cargoPrefix=@('+1.98.1-x86_64-pc-windows-gnu')
+    if($IsWindows -and $channel -and $toolchains -match ([regex]::Escape("${channel}-x86_64-pc-windows-gnu")) -and (Test-Path -LiteralPath (Join-Path $gnuTools 'gcc.exe')) -and -not (Get-Command link.exe -ErrorAction SilentlyContinue)){
+        $cargoPrefix=@("+${channel}-x86_64-pc-windows-gnu")
         $env:PATH=$gnuTools+';'+$env:PATH
     }
     $manifest=Join-Path $rustRoot 'Cargo.toml'

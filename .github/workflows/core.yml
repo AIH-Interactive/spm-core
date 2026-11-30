@@ -215,12 +215,14 @@ jobs:
           fi
           LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           AR="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-          rustup toolchain install 1.98.1 --profile minimal --component clippy --target aarch64-linux-android
+          CHANNEL="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' native-rust/rust-toolchain.toml)"
+          test -n "$CHANNEL" || { echo 'channel missing from native-rust/rust-toolchain.toml' >&2; exit 1; }
+          rustup toolchain install "$CHANNEL" --profile minimal --component clippy --target aarch64-linux-android
           export CARGO_TARGET_DIR="$PWD/native-rust/target"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$AR"
-          cargo +1.98.1 clippy --manifest-path native-rust/Cargo.toml --workspace --locked --target aarch64-linux-android -- -D warnings
-          cargo +1.98.1 build --manifest-path native-rust/Cargo.toml --release --locked --target aarch64-linux-android
+          cargo +"$CHANNEL" clippy --manifest-path native-rust/Cargo.toml --workspace --locked --target aarch64-linux-android -- -D warnings
+          cargo +"$CHANNEL" build --manifest-path native-rust/Cargo.toml --release --locked --target aarch64-linux-android
           LIB="native-rust/target/aarch64-linux-android/release/libspm_core_native.so"
           test -f "$LIB"
           readelf -h "$LIB"
@@ -256,12 +258,14 @@ jobs:
             exit 1
           fi
           TOOLS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          rustup toolchain install 1.98.1 --profile minimal --component clippy --target armv7-linux-androideabi
+          CHANNEL="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' native-rust/rust-toolchain.toml)"
+          test -n "$CHANNEL" || { echo 'channel missing from native-rust/rust-toolchain.toml' >&2; exit 1; }
+          rustup toolchain install "$CHANNEL" --profile minimal --component clippy --target armv7-linux-androideabi
           export CARGO_TARGET_DIR="$PWD/native-rust/target"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLS/armv7a-linux-androideabi24-clang"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_AR="$TOOLS/llvm-ar"
-          cargo +1.98.1 clippy --manifest-path native-rust/Cargo.toml --workspace --locked --target armv7-linux-androideabi -- -D warnings
-          cargo +1.98.1 build --manifest-path native-rust/Cargo.toml --release --locked --target armv7-linux-androideabi
+          cargo +"$CHANNEL" clippy --manifest-path native-rust/Cargo.toml --workspace --locked --target armv7-linux-androideabi -- -D warnings
+          cargo +"$CHANNEL" build --manifest-path native-rust/Cargo.toml --release --locked --target armv7-linux-androideabi
           LIB="native-rust/target/armv7-linux-androideabi/release/libspm_core_native.so"
           test -f "$LIB"
           readelf -h "$LIB"
@@ -333,11 +337,13 @@ jobs:
           ARCH: ${{ matrix.architecture }}
         run: |
           set -euo pipefail
-          rustup toolchain install 1.98.1 --profile minimal --component clippy --target "$TARGET"
+          CHANNEL="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' native-rust/rust-toolchain.toml)"
+          test -n "$CHANNEL" || { echo 'channel missing from native-rust/rust-toolchain.toml' >&2; exit 1; }
+          rustup toolchain install "$CHANNEL" --profile minimal --component clippy --target "$TARGET"
           export CARGO_TARGET_DIR="$PWD/native-rust/target"
           export "CARGO_TARGET_${CARGO_ENV}_LINKER=$CROSS_CC"
-          cargo +1.98.1 clippy --manifest-path native-rust/Cargo.toml --workspace --locked --target "$TARGET" -- -D warnings
-          cargo +1.98.1 build --manifest-path native-rust/Cargo.toml --release --locked --target "$TARGET"
+          cargo +"$CHANNEL" clippy --manifest-path native-rust/Cargo.toml --workspace --locked --target "$TARGET" -- -D warnings
+          cargo +"$CHANNEL" build --manifest-path native-rust/Cargo.toml --release --locked --target "$TARGET"
           LIB="native-rust/target/$TARGET/release/libspm_core_native.so"
           test -f "$LIB"
           readelf -h "$LIB"
