@@ -58,7 +58,12 @@ public final class PoseControllerDefinition {
                     if(pair.values().size()!=1) throw fail(MolangException.Reason.SYNTAX,"Animation binding needs one name/weight pair");
                     var entry=pair.values().entrySet().iterator().next(); clipName=entry.getKey(); weight=decoder.program(entry.getValue());
                 }
-                clipName=aliases.getOrDefault(clipName,clipName); validName(clipName);
+                clipName=aliases.getOrDefault(clipName,clipName);
+                // Authored models routinely carry blank clip slots ("" in the animations array) as
+                // "no clip here" placeholders. Rejecting one dropped the whole controller and every
+                // state in it, so an empty slot is skipped instead of failing the state.
+                if(clipName.isBlank()) continue;
+                validName(clipName);
                 var clip=library.clip(clipName);
                 descriptors.putIfAbsent(clipName,new AnimationClip(clipName,Math.max(0.000001,Math.min(1_000_000,clip.duration())),clip.loop()==PoseAnimationLibrary.Loop.LOOP,Map.of(),List.of()));
                 clips.add(new ControllerDefinition.ClipBinding(clipName,weight));
@@ -67,7 +72,11 @@ public final class PoseControllerDefinition {
             for(JsonValue value:array(state.values().get("transitions"),128)) {
                 budget.step(); JsonObject pair=object(value);
                 if(pair.values().size()!=1) throw fail(MolangException.Reason.SYNTAX,"Transition needs one target/condition pair");
-                var entry=pair.values().entrySet().iterator().next(); validName(entry.getKey());
+                var entry=pair.values().entrySet().iterator().next();
+                // Blank transition targets are authored "do nothing" placeholders; skipping the
+                // edge keeps the rest of the state machine instead of discarding the controller.
+                if(entry.getKey().isBlank()) continue;
+                validName(entry.getKey());
                 transitions.add(new ControllerDefinition.Transition(entry.getKey(),decoder.program(entry.getValue())));
             }
             List<String> stateSounds=new ArrayList<>();
@@ -75,6 +84,9 @@ public final class PoseControllerDefinition {
                 budget.step(); String sound;
                 if(value instanceof JsonString string) sound=string.value();
                 else { JsonObject effect=object(value); fields(effect,Set.of("effect")); sound=text(effect.values().get("effect")); }
+                // Empty sound entries survive in real exports ({"effect": ""}); they are silent
+                // placeholders, not corruption, so they must not fail the whole controller.
+                if(sound.isBlank()) continue;
                 validName(sound); stateSounds.add(sound);
             }
             sounds.put(declaration.getKey(),List.copyOf(stateSounds));

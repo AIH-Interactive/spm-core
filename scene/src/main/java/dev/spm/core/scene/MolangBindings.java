@@ -44,9 +44,32 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
         return result;
     }
     private static String normalize(String name) {
-        String result=Objects.requireNonNull(name).toLowerCase(Locale.ROOT);
-        if(result.length()>256 || !result.matches("[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+"))
-            throw new IllegalArgumentException("Invalid Host binding name");
-        return result.startsWith("q.")?"query."+result.substring(2):result;
+        Objects.requireNonNull(name);
+        int len = name.length();
+        if (len == 0 || len > 256) throw new IllegalArgumentException("Invalid Host binding name");
+        boolean needsLower = false;
+        boolean segStart = true;
+        int dots = 0;
+        for (int i = 0; i < len; i++) {
+            char c = name.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                needsLower = true;
+                c = (char) (c + ('a' - 'A'));
+            }
+            if (c == '.') {
+                if (segStart) throw new IllegalArgumentException("Invalid Host binding name");
+                segStart = true;
+                dots++;
+            } else if ((c >= 'a' && c <= 'z') || c == '_') {
+                segStart = false;
+            } else if (!segStart && c >= '0' && c <= '9') {
+                // valid continuation
+            } else {
+                throw new IllegalArgumentException("Invalid Host binding name");
+            }
+        }
+        if (segStart || dots == 0) throw new IllegalArgumentException("Invalid Host binding name");
+        String result = needsLower ? name.toLowerCase(Locale.ROOT) : name;
+        return result.startsWith("q.") ? "query." + result.substring(2) : result;
     }
 }

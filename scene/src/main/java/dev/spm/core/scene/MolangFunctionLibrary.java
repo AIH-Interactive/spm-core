@@ -122,8 +122,18 @@ public final class MolangFunctionLibrary {
     }
 
     private static void validateName(String name)throws IOException {
-        if(name.length()>256 || name.isEmpty() || name.contains("..") || !name.matches("[A-Za-z_@][A-Za-z0-9_@./]*"))
+        if(name.length()>256 || name.isEmpty() || name.contains("..") || !isValidFunctionName(name))
             throw new IOException("Invalid function name: "+name);
         try{new ResourceKey(name);}catch(IllegalArgumentException invalid){throw new IOException("Invalid function name",invalid);}
+    }
+    private static boolean isValidFunctionName(String name) {
+        char first = name.charAt(0);
+        if (!((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z') || first == '_' || first == '@')) return false;
+        for (int i = 1, n = name.length(); i < n; i++) {
+            char c = name.charAt(i);
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || c == '_' || c == '@' || c == '.' || c == '/')) return false;
+        }
+        return true;
     }
 }

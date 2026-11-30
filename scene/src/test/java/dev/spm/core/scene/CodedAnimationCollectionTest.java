@@ -470,4 +470,83 @@ class CodedAnimationCollectionTest {
         assertTrue(last.pose().rotations()[2] > 0.05f, "Left should be positive: " + last.pose().rotations()[2]);
         assertEquals(-last.pose().rotations()[2], last.pose().rotations()[5], 1e-5);
     }
+    @Test void multiStepCatchUpAppliesOneShotReloadAndResetOnlyOnce() {
+        var doc = new dev.spm.core.api.ModelDocument("test", "ysm-raw-v2",
+                new dev.spm.core.api.Skeleton(List.of("root"), new int[]{-1}, new float[]{0, 0, 0}),
+                List.of(), BonePose.identity(1), List.of(), List.of(),
+                obj("animations", obj(
+                        "swing_sword", obj("loop", false, "animation_length", 0.5,
+                                "timeline", obj("0", "v.swing_count=(v.swing_count??0)+1; v.swing=1;")),
+                        "a1", obj("loop", false, "animation_length", 0.5),
+                        "a2", obj("loop", false, "animation_length", 0.5),
+                        "a3", obj("loop", false, "animation_length", 0.5))));
+        var library = PoseAnimationLibrary.fromModel(doc, budget());
+        var comboCtrl = PoseControllerDefinition.decode(obj("animation_controllers", obj("combo", obj(
+                "initial_state", "idle",
+                "states", obj(
+                        "idle", obj("transitions", List.of(obj("a1", "v.swing == 1"))),
+                        "a1", obj("animations", List.of("a1"), "on_entry", List.of("v.swing=0;"),
+                                "transitions", List.of(obj("a2", "v.swing == 1"))),
+                        "a2", obj("animations", List.of("a2"), "on_entry", List.of("v.swing=0;"),
+                                "transitions", List.of(obj("a3", "v.swing == 1"))),
+                        "a3", obj("animations", List.of("a3"), "on_entry", List.of("v.swing=0;")))))),
+                "combo", library, budget());
+        var owner = new CodedAnimationCollection(library, BonePose.identity(1),
+                List.of(
+                        CodedControllerDefinition.hostDriven("swing", 0, false),
+                        CodedControllerDefinition.hostDriven("combo", 0, false, comboCtrl)),
+                60, 42);
+        // Initial idle frame
+        owner.evaluate(0, 0, new SceneInputs(Map.of()), budget());
+        // Click 1 arrives on a 3-step catch-up frame (50ms = 3 steps at 60Hz) with reload=true
+        var clickCmd = Map.of("swing", new CodedControllerCommand(
+                CodedPlayDecision.CONTINUE, "swing_sword", CodedLoopMode.PLAY_ONCE, 0, 1.0, true, true));
+        var afterClick1 = owner.evaluate(1, 50_000_000L,
+                new SceneInputs(Map.of(), MolangBindings.empty(), true, SceneInputs.SyncMode.HOST, Map.of(), clickCmd),
+                budget());
+        assertEquals(1.0, afterClick1.variables().get("swing_count"), 1e-9);
+        assertEquals("a1", afterClick1.controllers().get(1).selectedClip());
+        // Click 2 arrives on another 3-step catch-up frame
+        var afterClick2 = owner.evaluate(2, 100_000_000L,
+                new SceneInputs(Map.of(), MolangBindings.empty(), true, SceneInputs.SyncMode.HOST, Map.of(), clickCmd),
+                budget());
+        assertEquals(2.0, afterClick2.variables().get("swing_count"), 1e-9);
+        assertEquals("a2", afterClick2.controllers().get(1).selectedClip());
+    }
+    @Test void zeroAllocIdentifierValidationMatchesGrammar() {
+        var bindings = new MolangBindings(Map.of("YSM.Bone_Pivot_Abs", MolangValue.number(1.0)), Map.of());
+        assertEquals(1.0, bindings.value("ysm.bone_pivot_abs").number(), 1e-9);
+        assertThrows(IllegalArgumentException.class, () -> new MolangBindings(Map.of("nodot", MolangValue.number(1.0)), Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new MolangBindings(Map.of("1bad.key", MolangValue.number(1.0)), Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new MolangBindings(Map.of("ysm.", MolangValue.number(1.0)), Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new MolangBindings(Map.of("ysm..a", MolangValue.number(1.0)), Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new MolangBindings(Map.of("ysm.bad-key", MolangValue.number(1.0)), Map.of()));
+        assertDoesNotThrow(() -> MolangProgram.compile("(v.obj).field_1"));
+        assertThrows(MolangException.class, () -> MolangProgram.compile("(v.obj).123"));
+    }
+    /**
+     * Real exports carry blank clip slots, blank transition targets and {"effect": ""} entries as
+     * "nothing here" placeholders. Rejecting any of them used to discard the whole controller —
+     * e.g. an authored 58-state controller vanished because one state held an empty sound entry.
+     */
+    @Test void blankAuthoredPlaceholdersSkipTheEdgeInsteadOfDroppingTheController() {
+        var lib = library(obj(
+                "a", obj("loop", true, "animation_length", 1),
+                "b", obj("loop", true, "animation_length", 1)));
+        var json = obj("animation_controllers", obj("combo", obj(
+                "initial_state", "idle",
+                "states", obj(
+                        "idle", obj(
+                                "animations", List.of("a", "", "b"),
+                                "sound_effects", List.of(obj("effect", ""), "real.sound"),
+                                "transitions", List.of(obj("", "v.x == 1"), obj("run", "v.x == 2"))),
+                        "run", obj("animations", List.of("b"), "sound_effects", List.of(""))))));
+        var decoded = PoseControllerDefinition.decode(json, "combo", lib, budget());
+        assertEquals(2, decoded.graph.states().size());
+        assertEquals(2, decoded.graph.states().get("idle").animations().size());
+        assertEquals(List.of("real.sound"), decoded.sounds.get("idle"));
+        assertEquals(1, decoded.graph.states().get("idle").transitions().size());
+        assertEquals("run", decoded.graph.states().get("idle").transitions().get(0).target());
+        assertTrue(decoded.sounds.get("run").isEmpty());
+    }
 }

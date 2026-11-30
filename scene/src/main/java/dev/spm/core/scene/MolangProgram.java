@@ -179,7 +179,7 @@ public final class MolangProgram {
                     if(token.equals(".")) {
                         next();
                         String field=token;
-                        if(!field.matches("[a-z_][a-z0-9_.]*")) throw syntax("Expected property name",position);
+                        if(!isValidPropertyName(field)) throw syntax("Expected property name",position);
                         next(); Node owner=left;
                         left=nullableNode(e -> owner.runNullable(e).field(field),owner);
                         continue;
@@ -422,6 +422,16 @@ public final class MolangProgram {
             } else throw unsupported("Unsupported character: " + c, position);
             token = source.substring(position, cursor).toLowerCase(Locale.ROOT);
         }
+    }
+    private static boolean isValidPropertyName(String s) {
+        if (s == null || s.isEmpty()) return false;
+        char first = s.charAt(0);
+        if (!((first >= 'a' && first <= 'z') || first == '_')) return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+        }
+        return true;
     }
     private static double[] arguments(Node[] args, Evaluation e) {
         double[] values = new double[args.length];

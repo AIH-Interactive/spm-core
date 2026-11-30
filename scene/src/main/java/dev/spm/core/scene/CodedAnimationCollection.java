@@ -62,8 +62,9 @@ public final class CodedAnimationCollection {
         for (int i = 0, n = members.size(); i < n; i++) nextMembers.add(members.get(i).copy());
         var context=new MolangContext(inputs,scripts,functions,budget,random,hooks);
         for(var member:nextMembers)context.retainedDeferred(member.deferred.size());
-        if(lastFrame==null){context.initializeHooks();pulse(0,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer);}
-        for(int offset=advance.executedSteps()-1;offset>=0;offset--)pulse(advance.totalSteps()-offset,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer);
+        boolean applyOneShot=true;
+        if(lastFrame==null){context.initializeHooks();pulse(0,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,true);applyOneShot=false;}
+        for(int offset=advance.executedSteps()-1;offset>=0;offset--){pulse(advance.totalSteps()-offset,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,applyOneShot);applyOneShot=false;}
         var finalContext=context.overlayKnown(Map.of("life_time",advance.totalSteps()/60.0));finalContext.afterFrameHooks();finalContext.flushDeferred();
         var snapshots=new ArrayList<CodedControllerSnapshot>(nextMembers.size());
         budget.steps(nextMembers.size());
@@ -83,7 +84,7 @@ public final class CodedAnimationCollection {
         var nextScripts=context.snapshot();long nextRandom=context.randomState();budget.checkCancelled();
         clock=nextClock;members=nextMembers;mixer=nextMixer;scripts=nextScripts;random=nextRandom;sequence=nextSequence;lastFrame=frame;return frame;
     }
-    private void pulse(long step,List<CodedPlayback> candidates,MolangContext context,boolean emit,Map<String,CodedControllerCommand> commands,CodedPoseMixer candidateMixer) {
+    private void pulse(long step,List<CodedPlayback> candidates,MolangContext context,boolean emit,Map<String,CodedControllerCommand> commands,CodedPoseMixer candidateMixer,boolean applyOneShot) {
         candidateMixer.beginPulse();
         double lifeTime = step / 60.0;
         context=context.overlayKnown(Map.of("life_time",lifeTime,"delta_time",1.0/60));context.beforeStepHooks();
@@ -98,8 +99,10 @@ public final class CodedAnimationCollection {
             try {
                 CodedControllerCommand command=commands.get(definition.name());
                 if (command!=null) {
-                    if (command.resetPlayback()) member.resetPlayback();
-                    if (command.reload()) member.reload();
+                    if (applyOneShot) {
+                        if (command.resetPlayback()) member.resetPlayback();
+                        if (command.reload()) member.reload();
+                    }
                     if (command.transitionTicks()>=0) member.transition(command.transitionTicks());
                     member.speed(command.speed());
                     if (!command.animation().isEmpty()) member.select(command.animation(),command.loopMode());
