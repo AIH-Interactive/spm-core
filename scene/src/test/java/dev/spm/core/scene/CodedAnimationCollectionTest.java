@@ -549,4 +549,33 @@ class CodedAnimationCollectionTest {
         assertEquals("run", decoded.graph.states().get("idle").transitions().get(0).target());
         assertTrue(decoded.sounds.get("run").isEmpty());
     }
+    @Test void jsonBlendTransitionDoesNotPopLowerLayerHiddenPropsWhenOnlyOneStateDrivesScale() {
+        var lib = library(obj(
+                "hide_props", obj("loop", true, "animation_length", 1, "bones", obj("root", obj("scale", List.of(0, 0, 0)))),
+                "idle_pose", obj("loop", true, "animation_length", 1, "bones", obj("root", obj("scale", List.of(0, 0, 0)))),
+                "walk_pose", obj("loop", true, "animation_length", 1)));
+        var json = obj("animation_controllers", obj("post_main", obj(
+                "initial_state", "walk",
+                "states", obj(
+                        "walk", obj("animations", List.of("walk_pose"), "blend_transition", 0.1,
+                                "transitions", List.of(obj("idle", "q.walk == 0"))),
+                        "idle", obj("animations", List.of("idle_pose"), "blend_transition", 0.1,
+                                "transitions", List.of(obj("walk", "q.walk != 0")))))));
+        var decoded = PoseControllerDefinition.decode(json, "post_main", lib, budget());
+        var defs = List.of(
+                CodedControllerDefinition.hostDriven("pre_parallel_2", 0, false),
+                CodedControllerDefinition.hostDriven("player.post_main", 0, false, decoded));
+        var owner = new CodedAnimationCollection(lib, BonePose.identity(1), defs, 60, 42);
+        var cmds = Map.of("pre_parallel_2", CodedControllerCommand.play("hide_props", CodedLoopMode.LOOP, 0, 1.0));
+        // Walk -> Idle (only target drives root.scale=0), then Idle -> Walk (only source drives root.scale=0).
+        // Lower layer pre_parallel_2 hides root at scale=0; root must stay 0.0 on EVERY step without popping to 1.0!
+        for (int step = 0; step < 30; step++) {
+            double walk = (step < 5 || step >= 15) ? 1.0 : 0.0;
+            var frame = owner.evaluate(step, Math.round(step * (1_000_000_000.0 / 60.0)),
+                    new SceneInputs(Map.of("walk", walk), new MolangBindings(Map.of(), Map.of()), true,
+                            SceneInputs.SyncMode.HOST, Map.of(), cmds),
+                    budget());
+            assertEquals(0.0f, frame.pose().scales()[0], 1e-6f, "Hidden prop popped at step " + step);
+        }
+    }
 }

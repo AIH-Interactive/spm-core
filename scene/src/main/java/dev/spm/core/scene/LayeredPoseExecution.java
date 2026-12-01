@@ -327,6 +327,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             }
         }
 
+        int[] outBones = new int[used];
         byte[] outCh = new byte[used];
         float[] outRot = new float[used * 3];
         float[] outPos = new float[used * 3];
@@ -335,11 +336,23 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
         float[] endAbs = new float[3];
         float[] resAbs = new float[3];
         double oneMinus = 1.0 - progress;
+        int outCount = 0;
 
         for (int k = 0; k < used; k++) {
-            byte ch = (byte) (fromCh[k] | targetCh[k]);
-            outCh[k] = ch;
+            boolean fromHasScale = (fromCh[k] & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0;
+            boolean targetHasScale = (targetCh[k] & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0;
+            byte ch = (byte) ((fromCh[k] | targetCh[k]) & ~PoseAnimationLibrary.SparseSample.HAS_SCALE);
+            if (targetHasScale) {
+                ch |= PoseAnimationLibrary.SparseSample.HAS_SCALE;
+            }
+            if (ch == 0) {
+                continue;
+            }
+            int dst = outCount++;
+            outBones[dst] = boneIndices[k];
+            outCh[dst] = ch;
             int off = k * 3;
+            int outOff = dst * 3;
             int bOff = boneIndices[k] * 3;
             if ((ch & PoseAnimationLibrary.SparseSample.HAS_ROT) != 0) {
                 for (int axis = 0; axis < 3; axis++) {
@@ -350,23 +363,37 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
                 if (shortest == null) PoseRotation.blend(startAbs, endAbs, 0, progress, resAbs);
                 else PoseRotation.axes(startAbs, endAbs, 0, progress, shortest, resAbs);
                 for (int axis = 0; axis < 3; axis++) {
-                    outRot[off + axis] = PoseAnimationLibrary.representable(resAbs[axis] - bindRotation[bOff + axis]);
+                    outRot[outOff + axis] = PoseAnimationLibrary.representable(resAbs[axis] - bindRotation[bOff + axis]);
                 }
             }
             if ((ch & PoseAnimationLibrary.SparseSample.HAS_POS) != 0) {
                 for (int axis = 0; axis < 3; axis++) {
-                    outPos[off + axis] = PoseAnimationLibrary.representable(fPos[off + axis] * oneMinus + tPos[off + axis] * progress);
+                    outPos[outOff + axis] = PoseAnimationLibrary.representable(fPos[off + axis] * oneMinus + tPos[off + axis] * progress);
                 }
             }
-            if ((ch & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0) {
-                for (int axis = 0; axis < 3; axis++) {
-                    outScale[off + axis] = PoseAnimationLibrary.representable(fScale[off + axis] * oneMinus + tScale[off + axis] * progress);
+            // Never fabricate a 1.0 <-> 0.0 scale transition when only one side drives scale:
+            // props hidden by a lower layer (e.g. pre_parallel2 scale=[0,0,0]) would otherwise
+            // pop into existence at 0.17..1.0 scale during every state blend_transition.
+            if (targetHasScale) {
+                if (fromHasScale) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        outScale[outOff + axis] = PoseAnimationLibrary.representable(fScale[off + axis] * oneMinus + tScale[off + axis] * progress);
+                    }
+                } else {
+                    outScale[outOff]     = tScale[off];
+                    outScale[outOff + 1] = tScale[off + 1];
+                    outScale[outOff + 2] = tScale[off + 2];
                 }
             } else {
-                outScale[off] = 1.0f; outScale[off + 1] = 1.0f; outScale[off + 2] = 1.0f;
+                outScale[outOff] = 1.0f; outScale[outOff + 1] = 1.0f; outScale[outOff + 2] = 1.0f;
             }
         }
+        if (outCount == 0) return PoseAnimationLibrary.SparseSample.EMPTY;
         return new PoseAnimationLibrary.SparseSample(
-                Arrays.copyOf(boneIndices, used), outCh, outRot, outPos, outScale);
+                Arrays.copyOf(outBones, outCount),
+                Arrays.copyOf(outCh, outCount),
+                Arrays.copyOf(outRot, outCount * 3),
+                Arrays.copyOf(outPos, outCount * 3),
+                Arrays.copyOf(outScale, outCount * 3));
     }
 }
