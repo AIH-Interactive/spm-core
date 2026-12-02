@@ -133,7 +133,7 @@ final class CodedPlayback implements CodedControl {
         startStep=pulseStep;endingProgress=0;changed=true;phase=Phase.IDLE;finished=true;
         if(clip!=null&&override!=CodedLoopMode.CLIP_DEFAULT)clip=new PoseAnimationLibrary.Clip(clip.name(),clip.duration(),
                 switch(override){case LOOP->PoseAnimationLibrary.Loop.LOOP;case PLAY_ONCE->PoseAnimationLibrary.Loop.ONCE;case HOLD_ON_LAST_FRAME->PoseAnimationLibrary.Loop.HOLD;default->clip.loop();},
-                clip.blendWeight(),clip.startDelay(),clip.loopDelay(),clip.overridePrevious(),clip.bones(),clip.events());
+                clip.blendWeight(),clip.startDelay(),clip.loopDelay(),clip.animTimeUpdate(),clip.overridePrevious(),clip.bones(),clip.events());
     }
     @Override public void transition(double ticks) {if(Double.isFinite(ticks)&&ticks>=0)transitionTicks=ticks;}
     @Override public void resetPlayback() {selected="";clip=null;changed=true;phase=Phase.IDLE;finished=true;localTime=0;}

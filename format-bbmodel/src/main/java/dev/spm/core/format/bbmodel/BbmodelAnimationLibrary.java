@@ -63,12 +63,29 @@ import java.util.Objects;
 public final class BbmodelAnimationLibrary {
     /** Loop behaviour as Blockbench names it: {@code once}, {@code loop} or {@code hold}. */
     public enum Loop { ONCE, LOOP, HOLD }
-    /** One authored sound or particle cue, in animation-local seconds. */
-    public record Cue(double timeSeconds, String name) {
+    /**
+     * One authored sound or particle cue, in animation-local seconds.
+     *
+     * <p>{@code locator} and {@code preEffectScript} are the author's own strings, carried verbatim
+     * from {@code particle_effects[].locator} and {@code particle_effects[].pre_effect_script}.
+     * Either may be {@code null} when the author did not write it: a cue without a locator is not a
+     * cue with an empty locator, and the kernel does not invent one. The two-argument constructor is
+     * the pre-1.3.6 shape and remains, so an existing caller keeps compiling; the {@code Optional}
+     * accessors are for callers that prefer not to test for {@code null}.
+     */
+    public record Cue(double timeSeconds, String name, String locator, String preEffectScript) {
         public Cue {
             if (!Double.isFinite(timeSeconds) || timeSeconds < 0) throw new IllegalArgumentException("Invalid cue time");
             if (Objects.requireNonNull(name).isBlank()) throw new IllegalArgumentException("Blank cue name");
         }
+        /** A cue without a locator or pre-effect script, as sound effects and simple particles are written. */
+        public Cue(double timeSeconds, String name) {
+            this(timeSeconds, name, null, null);
+        }
+        /** The authored locator name, or empty when the author wrote none. */
+        public java.util.Optional<String> locatorName() { return java.util.Optional.ofNullable(locator); }
+        /** The authored pre-effect script, or empty when the author wrote none. */
+        public java.util.Optional<String> preEffectScriptText() { return java.util.Optional.ofNullable(preEffectScript); }
     }
     /**
      * One compiled clip. {@code lengthSeconds} is the longer of the authored
@@ -548,10 +565,26 @@ public final class BbmodelAnimationLibrary {
             catch (NumberFormatException notATime) { continue; }
             if (!Double.isFinite(time) || time < 0) continue;
             JsonValue entry = cues.value(index);
-            String effect = entry instanceof JsonString text ? text.value()
-                    : entry instanceof JsonObject object ? string(object.values().get("effect"), "") : "";
-            if (!effect.isBlank()) into.add(new Cue(time, effect));
+            String effect;
+            String locator = null;
+            String preEffectScript = null;
+            if (entry instanceof JsonString text) {
+                effect = text.value();
+            } else if (entry instanceof JsonObject object) {
+                effect = string(object.values().get("effect"), "");
+                locator = optionalText(object, "locator");
+                preEffectScript = optionalText(object, "pre_effect_script");
+            } else {
+                effect = "";
+            }
+            if (!effect.isBlank()) into.add(new Cue(time, effect, locator, preEffectScript));
         }
+    }
+    /** A string field, or {@code null} when the author wrote nothing usable there. */
+    private static String optionalText(JsonObject object, String field) {
+        JsonValue value = object.values().get(field);
+        if (!(value instanceof JsonString text) || text.value().isBlank()) return null;
+        return text.value();
     }
 
     private static double[] sampleTrack(List<Key> keys, double time, double animTime, double empty, ScriptBudget budget) {

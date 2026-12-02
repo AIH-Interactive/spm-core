@@ -100,7 +100,20 @@ public final class PoseAnimationLibrary {
             boolean hasEvents,
             boolean overridePrevious) { }
     record Clip(String name, double duration, Loop loop, Scalar blendWeight, Scalar startDelay, Scalar loopDelay,
-                boolean overridePrevious, List<BoneTracks> bones, List<Event> events) {
+                Scalar animTimeUpdate, boolean overridePrevious, List<BoneTracks> bones, List<Event> events) {
+        /**
+         * The authored sampling time after {@code anim_time_update}, or {@code localTime} unchanged.
+         *
+         * <p>Blockbench lets a clip rewrite its own {@code anim_time}; the expression sees the caller's
+         * queries, so {@code query.delta_time} comes from the sampling context and the same clip can
+         * therefore advance differently at 20, 30 or 60 frames per second. A non-finite or negative
+         * result is ignored rather than allowed to corrupt a pose.
+         */
+        double animatedTime(double localTime, MolangContext context) {
+            if (animTimeUpdate == null) return localTime;
+            double updated = animTimeUpdate.value(context.overlay(Map.of("anim_time", localTime)));
+            return Double.isFinite(updated) && updated >= 0 ? updated : localTime;
+        }
         double localTime(double elapsed) { return loop==Loop.LOOP ? elapsed%duration : Math.min(elapsed,duration); }
         boolean delayed() { return startDelay!=null || loopDelay!=null; }
     }
@@ -236,6 +249,8 @@ public final class PoseAnimationLibrary {
         if (!drive || clip == null || clip.bones.isEmpty()) {
             return SparseSample.EMPTY;
         }
+        // anim_time_update is applied once per sample, before any key is read.
+        localTime = clip.animatedTime(localTime, context);
         List<BoneTracks> bones = clip.bones;
         int kCount = bones.size();
         int[] boneIndices = new int[kCount];
@@ -303,6 +318,8 @@ public final class PoseAnimationLibrary {
         boolean[] driven=new boolean[Math.multiplyExact(count,3)];
         double weight=drive && clip!=null && clip.blendWeight!=null ? Math.max(0,clip.blendWeight.value(context)) : 1;
         if (drive && clip!=null && !clip.bones.isEmpty()) {
+            // Same seam as the sparse path: the clip may rewrite its own sampling time.
+            localTime = clip.animatedTime(localTime, context);
             double[] sa = new double[3], sb = new double[3], sp0 = new double[3], sp3 = new double[3], out = new double[3];
             double radWeight = weight * (Math.PI / 180.0);
             double posWeight = weight / 16.0;
@@ -398,8 +415,8 @@ public final class PoseAnimationLibrary {
         }
         Clip animation(String name,JsonObject value) {
             fields(value,historicalYsm
-                    ? Set.of("animation_length","loop","bones","sound_effects","particle_effects","timeline","blend_weight","start_delay","loop_delay","override_previous_animation")
-                    : Set.of("animation_length","loop","bones","sound_effects","timeline","blend_weight","start_delay","loop_delay","override_previous_animation"));
+                    ? Set.of("animation_length","loop","bones","sound_effects","particle_effects","timeline","blend_weight","start_delay","loop_delay","anim_time_update","override_previous_animation")
+                    : Set.of("animation_length","loop","bones","sound_effects","timeline","blend_weight","start_delay","loop_delay","anim_time_update","override_previous_animation"));
             List<BoneTracks> bones=new ArrayList<>();
             double inferred=0;
             JsonValue boneValue=value.values().get("bones");
@@ -479,9 +496,10 @@ public final class PoseAnimationLibrary {
             Scalar weight=value.values().containsKey("blend_weight")?scalar(value.values().get("blend_weight")):null;
             Scalar startDelay=value.values().containsKey("start_delay")?scalar(value.values().get("start_delay")):null;
             Scalar loopDelay=value.values().containsKey("loop_delay")?scalar(value.values().get("loop_delay")):null;
+            Scalar animTimeUpdate=value.values().containsKey("anim_time_update")?scalar(value.values().get("anim_time_update")):null;
             JsonValue override=value.values().get("override_previous_animation");
             if (override!=null && !(override instanceof JsonBoolean)) throw invalid("override_previous_animation must be boolean");
-            return new Clip(name,duration,loop,weight,startDelay,loopDelay,override instanceof JsonBoolean bool && bool.value(),List.copyOf(bones),List.copyOf(events));
+            return new Clip(name,duration,loop,weight,startDelay,loopDelay,animTimeUpdate,override instanceof JsonBoolean bool && bool.value(),List.copyOf(bones),List.copyOf(events));
         }
         void countEvent() { if (++totalEvents>65536) throw limit("At most 65536 animation events"); }
         Loop loop(JsonValue value) {
@@ -632,3 +650,4 @@ public final class PoseAnimationLibrary {
         }
     }
 }
+

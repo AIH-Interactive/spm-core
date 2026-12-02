@@ -210,7 +210,103 @@ public final class AnimationSampler {
         };
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Inverse direction: from Core's final rotation matrix back to an author's units.
+    //
+    // A Host that must write a pose back into its own authoring format needs the opposite of
+    // `convert`: decompose the Core rotation into the source's euler triple. Core composes
+    // R = Rx(x) * Ry(y) * Rz(z) (the same order `BoneEvaluator` builds), so the decomposition is
+    // fixed here rather than guessed per caller.
+    // ---------------------------------------------------------------------------------------------
+
+    /** A convention's per-axis sign when reading or writing authored rotation values. */
+    private static double sign(AxisConvention convention, int axis) {
+        return convention == AxisConvention.YSM_DEGREES && axis < 2 ? -1.0 : 1.0;
+    }
+    /** True when the convention stores angles in degrees rather than radians. */
+    private static boolean degrees(AxisConvention convention) {
+        return convention != AxisConvention.LITERAL;
+    }
+
+    /**
+     * Composes a Core rotation into a row-major 3x3 matrix, in Core's {@code Rx*Ry*Rz} order.
+     *
+     * @param eulerRadians three Core radians, x then y then z
+     * @return nine doubles, row-major
+     */
+    public static double[] toMatrix(double[] eulerRadians) {
+        Objects.requireNonNull(eulerRadians);
+        if (eulerRadians.length < 3) throw new IllegalArgumentException("Three angles are required");
+        double cx = Math.cos(eulerRadians[0]), sx = Math.sin(eulerRadians[0]);
+        double cy = Math.cos(eulerRadians[1]), sy = Math.sin(eulerRadians[1]);
+        double cz = Math.cos(eulerRadians[2]), sz = Math.sin(eulerRadians[2]);
+        return new double[] {
+                cy * cz, -cy * sz, sy,
+                cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
+                sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy
+        };
+    }
+
+    /**
+     * Decomposes a row-major 3x3 rotation matrix into Core radians.
+     *
+     * <p>Gimbal lock ({@code |m02| >= 1}) is not an error and not an ambiguity the caller has to
+     * resolve: {@code x} is pinned to zero and the whole rotation is carried by {@code z}, which
+     * reproduces the same matrix. Two decompositions of a locked rotation therefore always agree.
+     */
+    public static double[] fromMatrix(double[] matrix) {
+        Objects.requireNonNull(matrix);
+        if (matrix.length < 9) throw new IllegalArgumentException("A 3x3 matrix is required");
+        double m02 = Math.max(-1.0, Math.min(1.0, matrix[2]));
+        double y = Math.asin(m02);
+        double cosY = Math.cos(y);
+        double x, z;
+        if (Math.abs(cosY) > 1e-9) {
+            x = Math.atan2(-matrix[5], matrix[8]);
+            z = Math.atan2(-matrix[1], matrix[0]);
+        } else {
+            // Locked: the x/z rotation axis pair collapses onto one axis. x is pinned to zero so the
+            // result is deterministic; the matrix still round-trips because z carries the rotation.
+            x = 0.0;
+            z = Math.atan2(matrix[3], matrix[4]);
+        }
+        return new double[] {x, y, z};
+    }
+
+    /**
+     * Converts a Core rotation matrix into another convention's authored euler triple.
+     *
+     * <p>This is the inverse of {@link #convert} in the sense the Host needs: decompose in Core's
+     * order, then express each component in the target's units and signs. It is a pure function of the
+     * matrix, so a pose can be written back without asking the caller to remember how it was read.
+     */
+    public static double[] toConvention(double[] coreMatrix, AxisConvention target) {
+        Objects.requireNonNull(target);
+        double[] core = fromMatrix(coreMatrix);
+        double[] out = new double[3];
+        for (int axis = 0; axis < 3; axis++) {
+            double value = degrees(target) ? Math.toDegrees(core[axis]) : core[axis];
+            out[axis] = value * sign(target, axis);
+        }
+        return out;
+    }
+
+    /** Composes the inverse direction: an authored euler triple back into Core radians. */
+    public static double[] fromConvention(double[] authoredEuler, AxisConvention source) {
+        Objects.requireNonNull(authoredEuler);
+        Objects.requireNonNull(source);
+        if (authoredEuler.length < 3) throw new IllegalArgumentException("Three angles are required");
+        double[] out = new double[3];
+        for (int axis = 0; axis < 3; axis++) {
+            double value = authoredEuler[axis] * sign(source, axis);
+            out[axis] = degrees(source) ? Math.toRadians(value) : value;
+        }
+        return out;
+    }
+
     private static double[] values(Track track, int key) {
         return new double[] {track.component(key, 0), track.component(key, 1), track.component(key, 2)};
     }
 }
+
+

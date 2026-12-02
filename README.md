@@ -167,6 +167,35 @@ Additional release/evidence tasks:
 
 ## Changelog
 
+### 1.3.6 — three seams a Host could not open itself
+
+Three capabilities existed inside the runtime but had no way in: `anim_time_update` could not reach
+per-frame playback, the axis conventions had no inverse, and a particle cue could not carry the
+author's locator. This release opens them without changing any existing signature's meaning.
+
+1. **`anim_time_update` in per-frame playback.** `PoseAnimationLibrary` now decodes
+   `anim_time_update` and applies it once per sample, before any key is read: the clip rewrites its
+   own sampling time, reading `query.delta_time` from the caller's `MolangContext`. A non-finite or
+   negative result is ignored rather than allowed to corrupt a pose, and a clip without the field is
+   bit-identical at any delta. `CodedAnimationCollection` keeps its fixed-step `delta_time` by
+   design — its controller semantics are defined on a fixed clock — so a variable-frame Host drives
+   `PoseAnimationLibrary.sample(...)` (or `BbmodelAnimationLibrary.sample(name, t, delta, ...)`) with
+   a context carrying its real frame delta.
+2. **The inverse axis conversion.** `AnimationSampler.toMatrix(euler)` composes Core's
+   `Rx*Ry*Rz` into a row-major 3x3, `fromMatrix(matrix)` decomposes it, and
+   `toConvention(matrix, convention)` / `fromConvention(euler, convention)` are the inverse pair of
+   the existing `convert(value, convention, axis)`. Gimbal lock is not an error and not an ambiguity
+   for the caller: `x` is pinned to zero and `z` carries the rotation, which reproduces the same
+   matrix deterministically. No new matrix type is introduced and nothing depends on a math library.
+3. **Cue metadata.** `BbmodelAnimationLibrary.Cue` gained `locator` and `preEffectScript`, carried
+   verbatim from `particle_effects[].locator` and `particle_effects[].pre_effect_script`; either is
+   `null` when the author wrote none, and `locatorName()` / `preEffectScriptText()` return
+   `Optional`. Binary compatibility: the `Cue(double, String)` constructor is kept and delegates with
+   both new components `null`, so a caller compiled against the 1.3.4/1.3.5 shape still links and
+   behaves as before. The canonical four-argument constructor is the new shape; the record's
+   `equals`/`hashCode`/`toString` follow it, which is the one behavioural difference a caller can
+   observe.
+
 ### 1.3.5 — package classification, capability summary, and one sampler
 
 An architecture audit of the format layer found dead dependencies, one asymmetric adapter
