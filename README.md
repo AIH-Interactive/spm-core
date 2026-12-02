@@ -167,6 +167,60 @@ Additional release/evidence tasks:
 
 ## Changelog
 
+### 1.3.5 — package classification, capability summary, and one sampler
+
+An architecture audit of the format layer found dead dependencies, one asymmetric adapter
+registration, four Blockbench fields that were parsed and never applied, and four copies of the same
+curve arithmetic. This release closes all of it, so a Host can route, describe and animate an import
+without owning any of it.
+
+**Format layer**
+
+1. **Dead dependencies removed.** `runtime` no longer depends on `format-bedrock`/`format-ysm`
+   (zero references); `:runtime:dependencies --configuration compileClasspath` now lists only `api`,
+   `acceleration-api`, `scene` and `render-cpu`. `format-v3d` keeps `format-ysm` — `V3dCodec` really
+   calls `YsmEnvelopeCodec.decode` for the envelope inside a package.
+2. **Uniform adapter registration.** Every format is a `ModelFormatAdapter` now, including the
+   built-ins (`BedrockModelAdapter`, `BbmodelModelAdapter`, `YsmModelAdapter`), and `SpmModelParser`
+   contains no format branch: it takes one snapshot, asks the adapters, and runs one transaction.
+   Caller-supplied adapters are consulted first, so a Host can shadow a built-in; `FormatHint` is
+   unchanged, and adding a format no longer edits `api`.
+3. **Content probes belong to their format.** Automatic selection shares one bounded parse through
+   `JsonKeys`/`DocumentProbe`, and each adapter answers with its own rule
+   (`minecraft:geometry`, `elements`+`outliner`, `asset`+`buffers`), reached through the new
+   `ModelFormatAdapter.acceptsDocument` default method.
+4. **Format internals moved down.** `RawYsmParser`/`RawYsmJson` live in `format-ysm`;
+   `V3dModelAdapter` lives in `format-v3d`; the transactional glue (`ImportTransaction`) and the
+   bounded snapshot reader (`InputSnapshot`) are public in `format-common`. `parser` now imports only
+   `api`, `format-common` and the format modules.
+5. **`PackageClassifier`** (`format-common`) maps entry names to a `ModelSourceKind`, carrying the
+   three behaviours that cost real packs: local-code-page (GBK) entry-name fallback, backslash
+   separator normalisation, and single-wrapper-directory stripping. It reads names only, so a zip
+   bomb costs nothing.
+6. **`ImportResult.summary()`** returns an optional `ModelSummary` — source kind, measured
+   `AnimationCapabilities`, variant count, and the author's slot names verbatim. Additive: an adapter
+   that predates it still returns a usable result, and `AnimationCapabilities.Coverage` distinguishes
+   a measurement from "this path does not report capability".
+7. **Blockbench animation fields now apply.** `blend_weight` scales the clip (Molang included),
+   `start_delay` holds it at its first key, `anim_time_update` replaces the Molang time (with
+   `query.delta_time` from the new overload), and `sound_effects`/`particle_effects` are released
+   through `soundCues`/`particleCues` with authored window and loop wrapping. `timeline` is archived
+   and *declared* as not applied instead of being silently dropped.
+8. **`BbmodelControllerLibrary`** evaluates `animation_controllers`: states, authored weights,
+   array/map/unconditional transitions, `initial_state`, and a `Machine` that advances by Molang
+   condition. Uncompilable conditions and unknown targets are dropped at compile time.
+9. **One sampler.** `scene.AnimationSampler` owns the segment selection and the linear/step/
+   cardinal/historical-YSM/non-uniform curve arithmetic that `PoseAnimationLibrary`,
+   `BbmodelAnimationLibrary`, `FiguraAnimationSupport` and `GltfAnimationLibrary` each carried. Budget
+   accounting stays at each call site (per track, per bone, per search step), and axis conventions
+   (`LITERAL`, `POSITIVE_DEGREES`, `YSM_DEGREES`) are named rather than merged, because YSM bone space
+   negates x and y while Blockbench authors positive degrees.
+10. **Tests pin the migration.** Golden values were recorded from the pre-migration code and are
+    asserted afterwards, including X and Y axes (the older suites only checked Z); a randomised
+    reference test checks segment selection against an independent implementation; and the two
+    uniform profiles are proven algebraically identical, with the non-uniform profile differing only
+    when key spacing is uneven.
+
 ### 1.3.4 — native BBModel/Figura compatibility and a public animation library
 
 A Host that imported real Blockbench and Figura work itself needed a converter in front of this

@@ -1,14 +1,23 @@
-package dev.spm.core.parser;
+package dev.spm.core.format.common;
 
 import dev.spm.core.api.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 
-/** Bounds and charges both growing backing capacity and the final encoded input snapshot. */
-final class ParserInput {
-    private ParserInput(){}
-    static Snapshot read(ImportRequest request,ResourceKey key,ResourceResolver resolver) throws IOException {
+/**
+ * Bounds and charges both the growing backing capacity and the final encoded input snapshot.
+ *
+ * <p>The charge is taken through {@link ResourceBudget#reserve(long)} while the buffer grows, so a
+ * resolver that streams cannot make the importer hold more than the request admitted. The snapshot
+ * owns its credit until every lease returns, which is what lets an adapter hand the same bytes to
+ * several decoders without re-reading the source.
+ */
+public final class InputSnapshot {
+    private InputSnapshot(){}
+
+    /** Reads and charges the whole entry, or fails with the request's own limit classification. */
+    public static Snapshot read(ImportRequest request,ResourceKey key,ResourceResolver resolver) throws IOException {
         request.cancellation().check();
         Snapshot completed=null;
         try(InputStream input=resolver.open(key)) {
@@ -43,18 +52,24 @@ final class ParserInput {
             } finally {if(credit!=null)credit.close();}
         }catch(IOException|RuntimeException|Error failure){if(completed!=null)completed.close();throw failure;}
     }
-    static final class InputLimitException extends IOException {
+
+    /** Raised when the encoded entry would exceed {@link DecodePolicy#maxInputBytes()}. */
+    public static final class InputLimitException extends IOException {
         private static final long serialVersionUID=1L;
-        InputLimitException(){super("Encoded input exceeds request limit");}
+        public InputLimitException(){super("Encoded input exceeds request limit");}
     }
-    static final class Snapshot implements AutoCloseable {
+
+    /** Retained bytes plus the credit that keeps them charged until the last lease returns. */
+    public static final class Snapshot implements AutoCloseable {
         private byte[] bytes;
         private final ResourceBudget.Reservation credit;
         private int references=1;
         private boolean retired;
         Snapshot(byte[] bytes,ResourceBudget.Reservation credit){this.bytes=bytes;this.credit=credit;}
-        synchronized byte[] bytes(){if(retired)throw new IllegalStateException("Source snapshot closed");return bytes;}
-        synchronized AutoCloseable retain(){
+        /** The retained bytes; the caller must not modify them. */
+        public synchronized byte[] bytes(){if(retired)throw new IllegalStateException("Source snapshot closed");return bytes;}
+        /** Pins the snapshot for one reader; the caller closes the returned lease. */
+        public synchronized AutoCloseable retain(){
             if(retired)throw new IllegalStateException("Source snapshot closed");
             if(references==Integer.MAX_VALUE)throw new IllegalStateException("Too many source leases");
             var returned=new java.util.concurrent.atomic.AtomicBoolean();

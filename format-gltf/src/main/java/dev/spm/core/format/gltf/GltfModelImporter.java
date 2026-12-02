@@ -21,17 +21,31 @@ public final class GltfModelImporter implements ModelFormatAdapter {
 
     @Override public String formatId() { return "gltf2"; }
 
-    @Override public boolean supports(FormatHint hint) { return hint == FormatHint.GLTF || hint == FormatHint.GLB; }
+    @Override public boolean supports(FormatHint hint) {
+        return hint == FormatHint.GLTF || hint == FormatHint.GLB || hint == FormatHint.AUTO;
+    }
 
     @Override public boolean accepts(FormatHint hint, ResourceKey entry, ByteBuffer prefix) {
         if (!supports(hint)) return false;
-        if (hint == FormatHint.GLB) {
+        if (hint == FormatHint.GLB || hint == FormatHint.AUTO) {
             int p = prefix.position();
-            return prefix.remaining() >= 4 && prefix.get(p) == 'g' && prefix.get(p + 1) == 'l'
+            boolean magic = prefix.remaining() >= 4 && prefix.get(p) == 'g' && prefix.get(p + 1) == 'l'
                     && prefix.get(p + 2) == 'T' && prefix.get(p + 3) == 'F';
+            if (magic) return true;
+            if (hint == FormatHint.GLB) return false;
         }
         return entry.path().toLowerCase(Locale.ROOT).endsWith(".gltf")
+                || entry.path().toLowerCase(Locale.ROOT).endsWith(".glb")
                 || prefix.hasRemaining() && prefix.get(prefix.position()) == '{';
+    }
+
+    /**
+     * Content probe for automatic selection: a GLB magic number, or a JSON object that declares both
+     * an {@code asset} block and a {@code buffers} array, which no other format in this runtime does.
+     */
+    @Override public boolean acceptsDocument(ImportRequest request, byte[] bytes, DocumentProbe probe) throws IOException {
+        if (bytes.length >= 4 && bytes[0] == 'g' && bytes[1] == 'l' && bytes[2] == 'T' && bytes[3] == 'F') return true;
+        return probe.hasKey("asset") && probe.hasKey("buffers");
     }
 
     @Override public ImportResult importModel(ImportRequest request) throws ModelImportException {

@@ -2,4 +2,6 @@ dependencies {
     api project(':api')
     implementation project(':format-ysm')
     implementation project(':format-common')
+    testImplementation project(':runtime')
+    testImplementation project(':render-cpu')
 }

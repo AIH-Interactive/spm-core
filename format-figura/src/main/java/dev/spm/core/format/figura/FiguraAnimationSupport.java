@@ -7,6 +7,7 @@ import dev.spm.core.api.ModelDocument.JsonObject;
 import dev.spm.core.api.ModelDocument.JsonString;
 import dev.spm.core.api.ModelDocument.JsonValue;
 import dev.spm.core.scene.MolangContext;
+import dev.spm.core.scene.AnimationSampler;
 import dev.spm.core.scene.MolangProgram;
 import dev.spm.core.scene.ScriptBudget;
 import java.util.ArrayList;
@@ -271,27 +272,19 @@ final class FiguraAnimationSupport {
         if (k1.interp() == Interp.STEP || k2.time() == k1.time()) return v1;
         double[] v2 = evalKey(k2, time, budget);
         double u = (time - k1.time()) / (k2.time() - k1.time());
-        if (k1.interp() == Interp.CATMULL_ROM || k2.interp() == Interp.CATMULL_ROM) {
-            double[] v0 = leftIdx > 0 ? evalKey(keys.get(leftIdx - 1), time, budget) : v1;
-            double[] v3 = leftIdx + 2 < keys.size() ? evalKey(keys.get(leftIdx + 2), time, budget) : v2;
-            double u2 = u * u, u3 = u2 * u;
-            return new double[] {
-                    catmull(v0[0], v1[0], v2[0], v3[0], u, u2, u3),
-                    catmull(v0[1], v1[1], v2[1], v3[1], u, u2, u3),
-                    catmull(v0[2], v1[2], v2[2], v3[2], u, u2, u3)
-            };
+        boolean catmull = k1.interp() == Interp.CATMULL_ROM || k2.interp() == Interp.CATMULL_ROM;
+        double[] v0 = v1, v3 = v2;
+        if (catmull) {
+            v0 = leftIdx > 0 ? evalKey(keys.get(leftIdx - 1), time, budget) : v1;
+            v3 = leftIdx + 2 < keys.size() ? evalKey(keys.get(leftIdx + 2), time, budget) : v2;
         }
-        return new double[] {
-                v1[0] + (v2[0] - v1[0]) * u,
-                v1[1] + (v2[1] - v1[1]) * u,
-                v1[2] + (v2[2] - v1[2]) * u
-        };
-    }
-
-    private static double catmull(double p0, double p1, double p2, double p3, double u, double u2, double u3) {
-        return 0.5 * ((2.0 * p1) + (-p0 + p2) * u
-                + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u2
-                + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u3);
+        double[] out = new double[3];
+        // Shared curve: Figura authors the same uniform cardinal spline as Blockbench.
+        AnimationSampler.interpolate(catmull ? AnimationSampler.Interpolation.CATMULL_ROM
+                        : AnimationSampler.Interpolation.LINEAR,
+                AnimationSampler.SamplingProfile.CARDINAL, u, time,
+                k1.time(), k1.time(), k2.time(), k2.time(), v0, v1, v2, v3, out);
+        return out;
     }
 
     private static double[] evalKey(Keyframe k, double t, ScriptBudget budget) {

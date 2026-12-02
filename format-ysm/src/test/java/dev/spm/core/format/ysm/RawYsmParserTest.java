@@ -1,7 +1,8 @@
-package dev.spm.core.parser;
+package dev.spm.core.format.ysm;
 
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
+import dev.spm.core.format.common.ImportTransaction;
 import dev.spm.core.format.ysm.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -162,7 +163,7 @@ final class RawYsmParserTest {
             return new java.io.ByteArrayInputStream(data);
         });
         var request=new ImportRequest(new ModelSource("folder",new ResourceKey("ysm.json"),catalog),FormatHint.YSM,POLICY,budget,new CancellationToken());
-        try(var result=new SpmModelParser().importModel(request)) {
+        try(var result=new YsmModelAdapter().importModel(request)) {
             assertEquals(2,result.models().size());
             assertEquals("player/main",result.models().get(0).key());
             assertEquals("player/arm",result.models().get(1).key());
@@ -181,9 +182,11 @@ final class RawYsmParserTest {
             ModelArchive archive=YsmArchiveCodec.decode(encoded.bytes(),POLICY,budget,token);
             var source=new ModelSource("handmade",new ResourceKey("model.ysm"),key->{throw new IOException("Not an external source");});
             var request=new ImportRequest(source,FormatHint.YSM,POLICY,budget,token);
-            try(var result=new ParserResultBuilder()) {
+            try(var result=new ImportTransaction()) {
                 result.retain(archive);RawYsmParser.parse(archive,request,result);return result.finish();
             }
         }
     }
 }
+
+

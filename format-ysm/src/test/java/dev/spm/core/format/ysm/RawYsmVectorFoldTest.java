@@ -1,7 +1,8 @@
-package dev.spm.core.parser;
+package dev.spm.core.format.ysm;
 
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
+import dev.spm.core.format.common.ImportTransaction;
 import dev.spm.core.format.ysm.*;
 import dev.spm.core.scene.MolangContext;
 import dev.spm.core.scene.PoseAnimationLibrary;
@@ -224,7 +225,7 @@ final class RawYsmVectorFoldTest {
             ModelArchive archive=YsmArchiveCodec.decode(encoded.bytes(),POLICY,budget,token);
             var source=new ModelSource("handmade",new ResourceKey("model.ysm"),key->{throw new IOException("No external source");});
             var request=new ImportRequest(source,FormatHint.YSM,POLICY,budget,token);
-            try(var builder=new ParserResultBuilder()) {
+            try(var builder=new ImportTransaction()) {
                 builder.retain(archive);RawYsmParser.parse(archive,request,builder);return builder.finish();
             }
         }
@@ -236,3 +237,4 @@ final class RawYsmVectorFoldTest {
         return assertInstanceOf(JsonObject.class,((JsonObject)value).values().get(field),field);
     }
 }
+

@@ -1,6 +1,8 @@
-package dev.spm.core.parser;
+package dev.spm.core.format.ysm;
 
 import dev.spm.core.format.common.BoundedJson;
+import dev.spm.core.format.common.ImportTransaction;
+import dev.spm.core.format.common.InputSnapshot;
 import java.io.IOException;
 
 /** Raw YSM authoring accepts Java/C comments via the original Gson.fromJson entrypoint.
@@ -66,3 +68,4 @@ final class RawYsmJson {
         }
     }
 }
+

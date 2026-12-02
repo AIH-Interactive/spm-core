@@ -63,44 +63,28 @@ public final class PoseAnimationLibrary {
             if (mode==Interpolation.STEP) { result[0]=a[0]; result[1]=a[1]; result[2]=a[2]; return; }
             right.pre.valueInto(context, b);
             double t=(time-left.time)/(right.time-left.time);
+            // Neighbour evaluation stays here: it charges the caller's budget exactly as before, which
+            // is why the shared curve is asked only for the interpolation of already-resolved values.
+            int beforeIndex=Math.max(0,leftIndex-1), afterIndex=Math.min(keys.size()-1,low+1);
+            double[] pv0=a, pv3=b;
+            double t0=left.time, t3=right.time;
             if (mode==Interpolation.CATMULL_ROM) {
-                if(profile==InterpolationProfile.HISTORICAL_YSM) {
-                    // d253 EasingType.buildCatmullRomKeyFrame and MathUtil.catmullRom: time
-                    // normalizes this segment only, and neighboring values use uniform tangents.
-                    double[] pv0;
-                    if (leftIndex==0) { pv0 = a; } else { keys.get(leftIndex-1).post.valueInto(context, p0); pv0 = p0; }
-                    double[] pv3;
-                    if (low+1==keys.size()) { pv3 = b; } else { keys.get(low+1).pre.valueInto(context, p3); pv3 = p3; }
-                    double t2 = t * t, t3 = t2 * t;
-                    for(int axis=0;axis<3;axis++) {
-                        double m0=(b[axis]-pv0[axis])/2,m1=(pv3[axis]-a[axis])/2;
-                        result[axis]=MolangContext.finite((2*a[axis]-2*b[axis]+m0+m1)*t3+(-3*a[axis]+3*b[axis]-2*m0-m1)*t2+m0*t+a[axis]);
-                    }
-                    return;
-                }
-                // Non-uniform Catmull-Rom (Barry-Goldman). Tangents are scaled by the real key
-                // intervals, so unevenly spaced Bedrock keys do not overshoot; a clamped endpoint
-                // reuses its own key so the outer tangent degenerates to the inner secant.
-                int beforeIndex=Math.max(0,leftIndex-1), afterIndex=Math.min(keys.size()-1,low+1);
-                double[] pv0;
                 if (beforeIndex==leftIndex) { pv0 = a; } else { keys.get(beforeIndex).post.valueInto(context, p0); pv0 = p0; }
-                double[] pv3;
                 if (afterIndex==low) { pv3 = b; } else { keys.get(afterIndex).pre.valueInto(context, p3); pv3 = p3; }
-                double t1=left.time, t2=right.time, h12=t2-t1;
-                double t0=beforeIndex==leftIndex?t1-h12:keys.get(beforeIndex).time;
-                double t3=afterIndex==low?t2+h12:keys.get(afterIndex).time;
-                for (int axis=0;axis<3;axis++) {
-                    double a1=((t1-time)*pv0[axis]+(time-t0)*a[axis])/(t1-t0);
-                    double a2=((t2-time)*a[axis]+(time-t1)*b[axis])/h12;
-                    double a3=((t3-time)*b[axis]+(time-t2)*pv3[axis])/(t3-t2);
-                    double b1=((t2-time)*a1+(time-t0)*a2)/(t2-t0);
-                    double b2=((t3-time)*a2+(time-t1)*a3)/(t3-t1);
-                    result[axis]=MolangContext.finite(((t2-time)*b1+(time-t1)*b2)/h12);
-                }
-            } else {
-                double oneMinusT = 1 - t;
-                for (int axis=0;axis<3;axis++) result[axis]=MolangContext.finite(a[axis]*oneMinusT+b[axis]*t);
+                double segment=right.time-left.time;
+                t0=beforeIndex==leftIndex?left.time-segment:keys.get(beforeIndex).time;
+                t3=afterIndex==low?right.time+segment:keys.get(afterIndex).time;
             }
+            // The two Core profiles stay distinct: the historical YSM payloads were authored against
+            // uniform tangents, while current sources rely on the non-uniform form.
+            AnimationSampler.SamplingProfile sampling=profile==InterpolationProfile.HISTORICAL_YSM
+                    ? AnimationSampler.SamplingProfile.HISTORICAL_YSM
+                    : AnimationSampler.SamplingProfile.NON_UNIFORM;
+            AnimationSampler.interpolate(mode==Interpolation.CATMULL_ROM
+                            ? AnimationSampler.Interpolation.CATMULL_ROM
+                            : AnimationSampler.Interpolation.LINEAR,
+                    sampling,t,time,t0,left.time,right.time,t3,pv0,a,b,pv3,result);
+            for(int axis=0;axis<3;axis++)result[axis]=MolangContext.finite(result[axis]);
         }
     }
     record BoneTracks(int index, Track rotation, Track position, Track scale) { }

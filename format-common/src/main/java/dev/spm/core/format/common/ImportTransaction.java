@@ -1,4 +1,4 @@
-package dev.spm.core.parser;
+package dev.spm.core.format.common;
 
 import dev.spm.core.api.*;
 import java.io.FilterInputStream;
@@ -8,34 +8,68 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** Transactional ownership glue shared by format adapters; never copies a model or texture payload. */
-final class ParserResultBuilder implements AutoCloseable {
+/**
+ * Transactional ownership glue shared by every format adapter; never copies a model or texture payload.
+ *
+ * <p>An import that fails must not publish half a result: the transaction holds every owner it was
+ * given, and {@link #close()} releases them unless {@link #finish()} already handed them to an
+ * {@link ImportResult}. It lives in {@code format-common} rather than in the orchestrator so a format
+ * module can build its own result without depending on the parser.
+ */
+public final class ImportTransaction implements AutoCloseable {
     private final SharedState state=new SharedState();
     private final List<ImportResult.Model> models=new ArrayList<>();
+    private final List<ModelDocument> documents=new ArrayList<>();
     private final List<ImportDiagnostic> diagnostics=new ArrayList<>();
     private ResourceResolver resolver=key->{throw new IOException("Unknown imported resource: "+key.path());};
     private boolean published;
-    void retain(AutoCloseable owner){
+    /** Keeps an owner alive until the published result is closed. */
+    public void retain(AutoCloseable owner){
         Objects.requireNonNull(owner);
         try{state.retain(owner);}catch(RuntimeException|Error failure){
             try{owner.close();}catch(Exception|Error cleanup){failure.addSuppressed(cleanup);}
             throw failure;
         }
     }
-    void add(String key,ModelDocument document){
+    /** Adds a document that shares the transaction's ownership. */
+    public void add(String key,ModelDocument document){
         add(key,document,null,SkinState.rest());
     }
-    void add(String key,ModelAsset asset){
+    /**
+     * Adds an asset's document under the given variant key.
+     *
+     * <p>The source asset is retained as well: it owns the credits its decoder transferred into it,
+     * and copying only its document would leave those credits charged to the caller's budget for the
+     * lifetime of the process. Retaining it means the credits come back when the result closes.
+     */
+    public void add(String key,ModelAsset asset){
+        retain(asset);
         add(key,asset.document(),asset.skinningRig().orElse(null),asset.defaultSkinState());
     }
     private void add(String key,ModelDocument document,SkinningRig rig,SkinState defaultState){
         Runnable release=state.pin();
-        try{models.add(new ImportResult.Model(key,new ModelAsset(document,rig,defaultState,List.of(),release)));}
+        try{
+            models.add(new ImportResult.Model(key,new ModelAsset(document,rig,defaultState,List.of(),release)));
+            documents.add(document);
+        }
         catch(RuntimeException|Error failure){release.run();throw failure;}
     }
-    void diagnostic(ImportDiagnostic value){diagnostics.add(Objects.requireNonNull(value));}
-    void resources(ResourceResolver resolver){this.resolver=Objects.requireNonNull(resolver);}
-    ImportResult finish(){
+    /** Documents added so far, in order; used to describe the result before it is published. */
+    public List<ModelDocument> documents(){return List.copyOf(documents);}
+    /** Records one non-fatal note about this import. */
+    public void diagnostic(ImportDiagnostic value){diagnostics.add(Objects.requireNonNull(value));}
+    /** Sets the resolver published with the result; every open stream keeps the result alive. */
+    public void resources(ResourceResolver resolver){this.resolver=Objects.requireNonNull(resolver);}
+    /** Publishes the result without a summary; equivalent to {@code finish(null)}. */
+    public ImportResult finish(){
+        return finish(null);
+    }
+    /**
+     * Publishes the result and takes ownership of everything retained.
+     *
+     * @param summary packaging and capability facts, or {@code null} when the adapter does not report them
+     */
+    public ImportResult finish(ModelSummary summary){
         var resourceSource=resolver;
         ResourceResolver guarded=key->{
             Runnable release=state.pin();
@@ -60,7 +94,7 @@ final class ParserResultBuilder implements AutoCloseable {
                 @Override public InputStream open(ResourceKey key)throws IOException {return guarded.open(key);}
             };
         }
-        var result=new ImportResult(models,diagnostics,publishedResources,state::release);
+        var result=new ImportResult(models,diagnostics,publishedResources,state::release,summary);
         published=true;return result;
     }
     @Override public void close(){

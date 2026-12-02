@@ -3,6 +3,7 @@ package dev.spm.core.format.figura;
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
 import dev.spm.core.format.bbmodel.BbmodelDiagnostic;
+import dev.spm.core.format.bbmodel.BbmodelAnimationLibrary;
 import dev.spm.core.format.bbmodel.BbmodelJsonImporter;
 import dev.spm.core.format.common.BoundedJson;
 import java.io.*;
@@ -80,7 +81,7 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
                             new ModelAsset(decoded.documents().get(i), List.of(), retained::release)));
                 }
                 return new ImportResult(models, List.of(), ResourceCatalog.of(files.keySet(), retained::open),
-                        retained::closeRoot);
+                        retained::closeRoot, summaryFor(decoded.documents(), true));
             }
 
             var centralNames = validateZip(inputBytes, request.policy());
@@ -230,7 +231,7 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
                         })));
             }
             return new ImportResult(models, List.copyOf(diagnostics), ResourceCatalog.of(files.keySet(), retained::open),
-                    retained::closeRoot);
+                    retained::closeRoot, summary(partial, false));
         } catch (Exception | Error failure) {
             partial.forEach(ModelAsset::close);
             if (domain != null) domain.abort();
@@ -307,6 +308,41 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
             embedded.put(embKey, png);
             embeddedByIndex.put(textureIndex, embKey);
         }
+    }
+
+    /**
+     * Describes an archive import: packaging kind plus what the contained projects actually evaluate.
+     *
+     * <p>Capabilities come from {@link BbmodelAnimationLibrary#capabilities(ModelDocument)} for the
+     * Blockbench documents in the archive and are left unprobed when the archive carries none, so a
+     * Host can tell "measured, nothing animated" from "this path does not report capability".
+     */
+    private static ModelSummary summary(List<ModelAsset> assets, boolean nbt) {
+        if (nbt) return new ModelSummary(ModelSourceKind.FIGURA_NBT, AnimationCapabilities.unprobed(),
+                assets.size(), Set.of());
+        AnimationCapabilities capabilities = null;
+        var slots = new LinkedHashSet<String>();
+        for (ModelAsset asset : assets) {
+            ModelDocument document = asset.document();
+            if (!"bbmodel".equals(document.sourceFormat())) continue;
+            capabilities = AnimationCapabilities.merge(capabilities,
+                    BbmodelAnimationLibrary.capabilities(document));
+            slots.addAll(BbmodelAnimationLibrary.authorSlots(document));
+        }
+        return new ModelSummary(ModelSourceKind.FIGURA_AVATAR,
+                capabilities == null ? AnimationCapabilities.unprobed() : capabilities, assets.size(), slots);
+    }
+    private static ModelSummary summaryFor(List<ModelDocument> documents, boolean nbt) {
+        AnimationCapabilities capabilities = null;
+        var slots = new LinkedHashSet<String>();
+        for (ModelDocument document : documents) {
+            if (!"bbmodel".equals(document.sourceFormat())) continue;
+            capabilities = AnimationCapabilities.merge(capabilities,
+                    BbmodelAnimationLibrary.capabilities(document));
+            slots.addAll(BbmodelAnimationLibrary.authorSlots(document));
+        }
+        return new ModelSummary(nbt ? ModelSourceKind.FIGURA_NBT : ModelSourceKind.FIGURA_AVATAR,
+                capabilities == null ? AnimationCapabilities.unprobed() : capabilities, documents.size(), slots);
     }
 
     /** True when the failure describes the request rather than one model, so it must abort the package. */

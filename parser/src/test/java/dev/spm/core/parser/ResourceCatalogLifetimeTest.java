@@ -1,6 +1,7 @@
 package dev.spm.core.parser;
 
 import dev.spm.core.api.*;
+import dev.spm.core.format.common.ImportTransaction;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.Set;
@@ -11,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ResourceCatalogLifetimeTest {
     @Test void catalogIsPreservedAndStreamsPinTheImportedOwner() throws Exception {
         var retired=new AtomicBoolean();
-        try(var builder=new ParserResultBuilder()) {
+        try(var builder=new ImportTransaction()) {
             builder.retain(()->retired.set(true));
             var key=new ResourceKey("functions/test.molang");
             builder.resources(new ResourceCatalog() {
@@ -28,3 +29,4 @@ class ResourceCatalogLifetimeTest {
         }
     }
 }
+

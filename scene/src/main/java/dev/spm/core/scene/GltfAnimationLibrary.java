@@ -262,6 +262,16 @@ public final class GltfAnimationLibrary {
             return slerpQuat(a, b, u);
         }
         float[] out = new float[stride];
+        if (stride == 3) {
+            // Shared curve for the three-component channels; STEP already returned its left key above
+            // because glTF extracts keys with its own stride layout.
+            double[] from = {a[0], a[1], a[2]}, to = {b[0], b[1], b[2]}, result = new double[3];
+            AnimationSampler.interpolate(AnimationSampler.Interpolation.LINEAR,
+                    AnimationSampler.SamplingProfile.CARDINAL, u, time,
+                    times[left], times[left], times[right], times[right], from, from, to, to, result);
+            for (int c = 0; c < 3; c++) out[c] = (float) result[c];
+            return out;
+        }
         for (int c = 0; c < stride; c++) {
             out[c] = a[c] + (b[c] - a[c]) * u;
         }

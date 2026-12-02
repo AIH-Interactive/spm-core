@@ -1,9 +1,11 @@
-package dev.spm.core.parser;
+package dev.spm.core.format.ysm;
 
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
 import dev.spm.core.format.bedrock.BedrockJsonImporter;
 import dev.spm.core.format.common.BoundedJson;
+import dev.spm.core.format.common.ImportTransaction;
+import dev.spm.core.format.common.InputSnapshot;
 import dev.spm.core.format.ysm.ModelArchive;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -20,24 +22,24 @@ final class RawYsmParser {
         "parcool","swem","slashblade","tlm","immersive_melodies","irons_spell_books");
     private final int archiveVersion;
     private final ImportRequest request;
-    private final ParserResultBuilder result;
+    private final ImportTransaction result;
     private final BoundedJson.Quota quota;
     private final Set<ResourceKey> entries;
     private final ResourceResolver resolver;
     private JsonObject manifest;
     private JsonObject properties;
 
-    private RawYsmParser(int archiveVersion,Set<ResourceKey> entries,ResourceResolver resolver,ImportRequest request,ParserResultBuilder result,BoundedJson.Quota quota){
+    private RawYsmParser(int archiveVersion,Set<ResourceKey> entries,ResourceResolver resolver,ImportRequest request,ImportTransaction result,BoundedJson.Quota quota){
         this.archiveVersion=archiveVersion;this.request=request;this.result=result;this.quota=quota;
         this.entries=entries;this.resolver=resolver;
     }
-    static void parse(ModelArchive archive,ImportRequest request,ParserResultBuilder result)throws IOException {
+    static void parse(ModelArchive archive,ImportRequest request,ImportTransaction result)throws IOException {
         var quota=new BoundedJson.Quota(request.policy(),request.budget(),request.cancellation());
         result.retain(quota);
         Set<ResourceKey> entries=archive.entries();
         new RawYsmParser(archive.outerVersion(),entries,ResourceCatalog.of(entries,archive::open),request,result,quota).parse();
     }
-    static void parseCatalog(ResourceCatalog catalog,ImportRequest request,ParserResultBuilder result)throws IOException {
+    static void parseCatalog(ResourceCatalog catalog,ImportRequest request,ImportTransaction result)throws IOException {
         var quota=new BoundedJson.Quota(request.policy(),request.budget(),request.cancellation());
         result.retain(quota);
         new RawYsmParser(0,catalog.entries(),catalog,request,result,quota).parse();
@@ -258,7 +260,7 @@ final class RawYsmParser {
     private void document(String key,String type,String path,String preferredIdentifier,JsonObject textures,Library animations,Library controllers,List<JsonValue> matches)throws IOException {
         request.cancellation().check();
         ModelAsset asset;
-        try(var input=ParserInput.read(request,new ResourceKey(path),resolver)){
+        try(var input=InputSnapshot.read(request,new ResourceKey(path),resolver)){
             asset=BedrockJsonImporter.importAsset(RawYsmJson.withoutComments(input.bytes(),quota),preferredIdentifier,request.policy(),request.budget(),request.cancellation());
         }
         result.retain(asset);ModelDocument base=asset.document();
@@ -313,7 +315,7 @@ final class RawYsmParser {
     }
     private JsonObject json(String path)throws IOException {
         require(path);
-        try(var input=ParserInput.read(request,new ResourceKey(path),resolver)){return BoundedJson.read(RawYsmJson.withoutComments(input.bytes(),quota),quota);}
+        try(var input=InputSnapshot.read(request,new ResourceKey(path),resolver)){return BoundedJson.read(RawYsmJson.withoutComments(input.bytes(),quota),quota);}
     }
     private String path(JsonValue value,String label,String kind)throws IOException {
         String path=text(value,label);if(path.isBlank())throw new IOException("Blank "+label);
@@ -340,3 +342,4 @@ final class RawYsmParser {
     private JsonArray array(List<JsonValue> values)throws IOException {quota.charge(Math.addExact(128L,Math.multiplyExact((long)values.size(),32L)));return new JsonArray(values);}
     private static JsonString string(String value){return new JsonString(value);}
 }
+

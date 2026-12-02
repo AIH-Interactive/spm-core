@@ -1,9 +1,11 @@
-package dev.spm.core.parser;
+package dev.spm.core.format.v3d;
 
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
 import dev.spm.core.format.common.BoundedJson;
-import dev.spm.core.format.v3d.*;
+import dev.spm.core.format.common.ImportTransaction;
+import dev.spm.core.format.common.InputSnapshot;
+import dev.spm.core.format.ysm.YsmModelAdapter;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +23,7 @@ public final class V3dModelAdapter implements ModelFormatAdapter {
     }
     @Override public ImportResult importModel(ImportRequest request) throws ModelImportException {
         Objects.requireNonNull(request);
-        try(var builder=new ParserResultBuilder()) {
+        try(var builder=new ImportTransaction()) {
             request.cancellation().check();
             if(!supports(request.hint())||!manifestEntry(request.source().entry()))
                 throw failure(request,ImportErrorCode.UNSUPPORTED_FORMAT,null);
@@ -52,7 +54,7 @@ public final class V3dModelAdapter implements ModelFormatAdapter {
             // Reuse the strict historical importer; decoded workspace edits never select executable models.
             var wireSource=new ModelSource(request.source().identity(),V3dManifest.WIRE,archive::open);
             var nested=new ImportRequest(wireSource,FormatHint.YSM_PAYLOAD,request.policy(),request.budget(),request.cancellation(),request.sourceProfile(),request.actionProfile());
-            var imported=new SpmModelParser(List.of()).importModel(nested);builder.retain(imported);
+            var imported=new YsmModelAdapter().importModel(nested);builder.retain(imported);
             for(var model:imported.models())builder.add(model.key(),model.asset().document());
             for(var diagnostic:imported.diagnostics())builder.diagnostic(diagnostic);
             var archiveKeys=archive.entries();var resources=imported.resources();
@@ -65,7 +67,7 @@ public final class V3dModelAdapter implements ModelFormatAdapter {
             builder.resources(ResourceCatalog.of(resourceKeys,key->originalKeys.contains(key)?resources.open(key):archive.open(key)));
             request.cancellation().check();return builder.finish();
         } catch(ModelImportException nested){throw failure(request,nested.diagnostic().code(),nested);}
-        catch(ParserInput.InputLimitException limited){throw failure(request,ImportErrorCode.INPUT_LIMIT,limited);}
+        catch(InputSnapshot.InputLimitException limited){throw failure(request,ImportErrorCode.INPUT_LIMIT,limited);}
         catch(DecodeLimitException limited){throw failure(request,limited.code(),limited);}
         catch(CancellationException cancelled){throw failure(request,ImportErrorCode.CANCELLED,cancelled);}
         catch(ResourceBudgetExceededException exhausted){throw failure(request,ImportErrorCode.BUDGET_EXCEEDED,exhausted);}
@@ -87,22 +89,22 @@ public final class V3dModelAdapter implements ModelFormatAdapter {
         return key;
     }
     private static void read(ImportRequest request,ResourceKey key,Map<ResourceKey,byte[]> files,
-                             ParserResultBuilder builder,long entryLimit) throws IOException {
+                             ImportTransaction builder,long entryLimit) throws IOException {
         long used=0;for(byte[] bytes:files.values())used+=bytes.length;
         var policy=request.policy();long inputRemaining=Math.min(entryLimit,policy.maxInputBytes()-used);
         boolean expandedControls=policy.maxExpandedBytes()-used<inputRemaining;
         long remaining=Math.min(inputRemaining,policy.maxExpandedBytes()-used);
         if(remaining<0) {
             if(expandedControls)throw new DecodeLimitException(ImportErrorCode.EXPANDED_LIMIT,"Aggregate V3D expanded limit");
-            throw new ParserInput.InputLimitException();
+            throw new InputSnapshot.InputLimitException();
         }
         var bounded=new DecodePolicy(remaining,policy.maxExpandedBytes(),policy.maxEntries(),policy.maxStringBytes(),policy.maxDepth(),policy.maxObjects(),policy.maxCollectionEntries());
         var nested=new ImportRequest(request.source(),request.hint(),bounded,request.budget(),request.cancellation(),request.sourceProfile(),request.actionProfile());
         String entry=request.source().entry().path();int slash=entry.lastIndexOf('/');
         var hostKey=new ResourceKey((slash<0?"":entry.substring(0,slash+1))+key.path());
-        ParserInput.Snapshot snapshot;
-        try{snapshot=ParserInput.read(nested,hostKey,request.source().resolver());}
-        catch(ParserInput.InputLimitException limited){
+        InputSnapshot.Snapshot snapshot;
+        try{snapshot=InputSnapshot.read(nested,hostKey,request.source().resolver());}
+        catch(InputSnapshot.InputLimitException limited){
             if(expandedControls)throw new DecodeLimitException(ImportErrorCode.EXPANDED_LIMIT,"Aggregate V3D expanded limit");
             throw limited;
         }
@@ -115,3 +117,6 @@ public final class V3dModelAdapter implements ModelFormatAdapter {
         return new ModelImportException(new ImportDiagnostic(ImportDiagnostic.Severity.ERROR,code,request.source().entry(),-1,message),cause);
     }
 }
+
+
+
