@@ -1,0 +1,146 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-ysm",
+    "version": "1.3.8",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.8"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-ysm-1.3.8.jar",
+          "url": "format-ysm-1.3.8.jar",
+          "size": 138371,
+          "sha512": "c0a7bd75fd0eafa1632d885038c6513bb3345405635fcbe818bf2b6b05614b0c371d9442cb147f20182a0085e4f4d98cb90a3a6dbc01c63c6c22a4b7d1c4c0c3",
+          "sha256": "ea0a18cc9aa0998caa4b7479ebcc928516153a314c449b6551b50358ec250bad",
+          "sha1": "63102e1aed282719deac70961ce3d72cb6ffc00c",
+          "md5": "45247cfe2276b3bef17cb2a26042d952"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "codec",
+          "version": {
+            "requires": "1.3.8"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.3.8"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "format-bedrock",
+          "version": {
+            "requires": "1.3.8"
+          }
+        },
+        {
+          "group": "io.airlift",
+          "module": "aircompressor",
+          "version": {
+            "requires": "0.27"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.8"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-ysm-1.3.8.jar",
+          "url": "format-ysm-1.3.8.jar",
+          "size": 138371,
+          "sha512": "c0a7bd75fd0eafa1632d885038c6513bb3345405635fcbe818bf2b6b05614b0c371d9442cb147f20182a0085e4f4d98cb90a3a6dbc01c63c6c22a4b7d1c4c0c3",
+          "sha256": "ea0a18cc9aa0998caa4b7479ebcc928516153a314c449b6551b50358ec250bad",
+          "sha1": "63102e1aed282719deac70961ce3d72cb6ffc00c",
+          "md5": "45247cfe2276b3bef17cb2a26042d952"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-ysm-1.3.8-sources.jar",
+          "url": "format-ysm-1.3.8-sources.jar",
+          "size": 63959,
+          "sha512": "616644d4faeef6dbc39a3a94eaec7c272870ef81a647e77b337609c909bd1a357ba9a026508f00f23b2a23d590dd210de08d06c8936dee56c9869ba723c376ef",
+          "sha256": "a137634816c21ca6af3ba9c7c82a4f9a2db29d4a4de5bfc2af818b27b9468bad",
+          "sha1": "77998c3130da12ddedb273eae687c2d5138fe72e",
+          "md5": "f2f016f8ec7ad424ddb1df9e4e38227c"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-ysm-1.3.8-javadoc.jar",
+          "url": "format-ysm-1.3.8-javadoc.jar",
+          "size": 4231961,
+          "sha512": "08c7d9b3df0d64b5ad550d47f9187a880cd6c7847c0b0a1ad47bdffa53529bc935f5811871bdcec6e38761b8432b5c684831c8b946dd66fd3b643e343da6a825",
+          "sha256": "34c69e6fe17e115607a471b2c6890ed70f302643314f5828b05d3d4cfe36135a",
+          "sha1": "e77e53d53c8b375717d8ab7a71b7889bbdc6c006",
+          "md5": "53b308f9d62ce3397a8f27e3897cd8db"
+        }
+      ]
+    }
+  ]
+}
