@@ -45,6 +45,21 @@ public final class AnimationSampler {
         YSM_DEGREES
     }
 
+    /**
+     * The order an euler triple is composed in.
+     *
+     * <p>This is a different question from {@link AxisConvention}: the convention says which units and
+     * signs an author writes, the order says how the three angles combine into one rotation. Both
+     * exist because two files can agree on degrees and still disagree on order, and converting between
+     * them is not a sign change.
+     */
+    public enum EulerOrder {
+        /** Core's own order: {@code R = Rx(x) * Ry(y) * Rz(z)} — z applied first, x last. */
+        ZYX,
+        /** The common authoring overlay {@code R = Rz(z) * Ry(y) * Rx(x)} — x applied first, z last. */
+        XYZ
+    }
+
     /** Random-access view of one component's keys; the owner keeps its own storage. */
     public interface Track {
         int keyCount();
@@ -302,6 +317,69 @@ public final class AnimationSampler {
             out[axis] = degrees(source) ? Math.toRadians(value) : value;
         }
         return out;
+    }
+
+    /**
+     * Expresses one rotation in another axis convention without touching its order.
+     *
+     * <p>Rarely enough the whole story is units: a host that authors degrees may need Core radians, or
+     * the other way round, while both sides compose in the same order. For a change of order use
+     * {@link #reorder}.
+     */
+    public static double[] toConvention(double[] authoredEuler, AxisConvention from, AxisConvention to) {
+        Objects.requireNonNull(from);
+        Objects.requireNonNull(to);
+        return toConvention(toMatrix(fromConvention(authoredEuler, from)), to);
+    }
+
+    /**
+     * Re-expresses one rotation in another euler order.
+     *
+     * <p>The value of this primitive is that the rotation is preserved exactly and only its
+     * representation changes: compose in {@code from}, decompose in {@code to}. An author triple
+     * written XYZ therefore becomes the ZYX triple that produces the same pose, which is what a host
+     * otherwise builds by composing, transposing and re-decomposing by hand. Gimbal lock uses
+     * {@link #fromMatrix}'s rule (x pinned to zero), so the result is deterministic.
+     */
+    public static double[] reorder(double[] authoredEuler, EulerOrder from, EulerOrder to) {
+        Objects.requireNonNull(authoredEuler);
+        Objects.requireNonNull(from);
+        Objects.requireNonNull(to);
+        if (authoredEuler.length < 3) throw new IllegalArgumentException("Three angles are required");
+        if (from == to) return new double[] {authoredEuler[0], authoredEuler[1], authoredEuler[2]};
+        return fromMatrix(toMatrix(authoredEuler, from), to);
+    }
+
+    /**
+     * Composes a triple in an explicit order into a row-major 3x3 matrix.
+     *
+     * <p>{@code XYZ} is the transpose of {@code ZYX} with negated angles, which is exactly why the
+     * transpose trick a host uses by hand works; expressing it here keeps that identity in one place.
+     */
+    public static double[] toMatrix(double[] eulerRadians, EulerOrder order) {
+        Objects.requireNonNull(order);
+        if (order == EulerOrder.ZYX) return toMatrix(eulerRadians);
+        double[] negated = {-eulerRadians[0], -eulerRadians[1], -eulerRadians[2]};
+        return transpose(toMatrix(negated));
+    }
+
+    /** Decomposes a matrix in an explicit order, with the same gimbal rule as {@link #fromMatrix}. */
+    public static double[] fromMatrix(double[] matrix, EulerOrder order) {
+        Objects.requireNonNull(order);
+        if (order == EulerOrder.ZYX) return fromMatrix(matrix);
+        double[] reversed = fromMatrix(transpose(matrix));
+        return new double[] {-reversed[0], -reversed[1], -reversed[2]};
+    }
+
+    /** Row-major 3x3 transpose; the identity that makes {@link #toMatrix(double[], EulerOrder)} exact. */
+    public static double[] transpose(double[] matrix) {
+        Objects.requireNonNull(matrix);
+        if (matrix.length < 9) throw new IllegalArgumentException("A 3x3 matrix is required");
+        return new double[] {
+                matrix[0], matrix[3], matrix[6],
+                matrix[1], matrix[4], matrix[7],
+                matrix[2], matrix[5], matrix[8]
+        };
     }
 
     private static double[] values(Track track, int key) {

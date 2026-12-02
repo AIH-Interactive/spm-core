@@ -167,6 +167,34 @@ Additional release/evidence tasks:
 
 ## Changelog
 
+### 1.3.7 — cue payload across loops, and euler reordering
+
+Two gaps a Host was working around.
+
+1. **A looping cue keeps its author payload.** `BbmodelAnimationLibrary.soundCues/particleCues`
+   re-time a cue on every loop pass; the rebuilt cue used to carry only time and effect name, so a
+   particle fired on the second pass lost its `locator` and `pre_effect_script` and a Host had to look
+   them up again by (time, name). The pass now moves the time and nothing else. Pinned by
+   `BbmodelCueFieldsTest.aLoopingWindowKeepsTheAuthorFieldsOnEveryPass`, which asks one looping cue for
+   the second pass and for a window spanning both.
+2. **`AnimationSampler.reorder`** expresses one rotation in another euler order:
+   `reorder(double[] euler, EulerOrder from, EulerOrder to)`, with
+   `enum EulerOrder { ZYX, XYZ }` (ZYX is Core's `Rx*Ry*Rz`; XYZ is `Rz*Ry*Rx`), plus
+   `toMatrix(euler, order)` / `fromMatrix(matrix, order)` / `transpose(matrix)` and the
+   order-preserving `toConvention(euler, AxisConvention from, AxisConvention to)`. Gimbal lock uses
+   the same deterministic rule as `fromMatrix` (x pinned to zero). A Host that turned an XYZ pose into
+   a ZYX one by composing, transposing and re-decomposing by hand can delete that code: the identity
+   it implements is now one call, and the tests check it against a hand-built rotation matrix
+   (`AnimationSamplerReorderTest`, 500 random triples, 1e-9).
+
+**Fixed-clock boundary (deliberate).** `PoseAnimationPlayer` and `CodedAnimationCollection` advance on
+a fixed 1/60 s clock, and their controller semantics — transition evaluation, catch-up, `life_time`
+— are defined on that clock, so they do not accept a variable frame delta. A Host that needs
+per-frame `delta_time` (for `anim_time_update`, or to sample at its own frame rate) calls
+`PoseAnimationLibrary.sample(name, elapsedSeconds, context, bindPose[, drive])` with `delta_time` in
+the context, or `BbmodelAnimationLibrary.sample(name, seconds, deltaSeconds, ...)`; that is the
+supported path, not a workaround.
+
 ### 1.3.6 — three seams a Host could not open itself
 
 Three capabilities existed inside the runtime but had no way in: `anim_time_update` could not reach

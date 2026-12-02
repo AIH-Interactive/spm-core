@@ -22,11 +22,33 @@ final class BbmodelCueFieldsTest {
         String source = "{\"meta\":{\"format_version\":\"4.10\",\"model_format\":\"free\"},\"name\":\"anim\","
                 + "\"resolution\":{\"width\":64,\"height\":32},\"elements\":[" + CUBE + "],"
                 + "\"outliner\":[{\"uuid\":\"g\",\"name\":\"body\",\"origin\":[0,0,0],\"children\":[\"u1\"]}],"
-                + "\"animations\":[{\"name\":\"burst\",\"animation_length\":1.0,\"animators\":{\"a\":{"
+                + "\"animations\":[{\"name\":\"burst\",\"animation_length\":1.0,\"loop\":\"loop\",\"animators\":{\"a\":{"
                 + "\"name\":\"body\",\"type\":\"bone\",\"rotation\":{\"0\":[0,0,0]}," + animatorExtras + "}}}]}";
         var document = BbmodelJsonImporter.importJson(source.getBytes(StandardCharsets.UTF_8),
                 DecodePolicy.conservative(), new ResourceBudget(64L << 20), new CancellationToken());
         return BbmodelAnimationLibrary.compile(document);
+    }
+
+    @Test void aLoopingWindowKeepsTheAuthorFieldsOnEveryPass() throws Exception {
+        // This is the path a Host actually walks: one cue, asked for again on the second pass. The
+        // pass re-times the cue; it must not rebuild it as a bare (time, name) pair.
+        var library = library("\"particle_effects\":{\"0.25\":{\"effect\":\"minecraft:flame\","
+                + "\"locator\":\"right_hand\",\"pre_effect_script\":\"v.speed = 2;\"}}");
+        var secondPass = library.particleCues("burst", 0.9, 1.6);
+        assertEquals(1, secondPass.size(), "the cue fires once inside this window");
+        assertEquals(1.25, secondPass.get(0).timeSeconds(), 1e-9, "second pass is one length later");
+        assertEquals("minecraft:flame", secondPass.get(0).name());
+        assertEquals("right_hand", secondPass.get(0).locator(), "the locator survives the loop");
+        assertEquals("v.speed = 2;", secondPass.get(0).preEffectScript(), "so does the pre-effect script");
+        // A window spanning both passes reports both, each with its own time and the same payload.
+        var both = library.particleCues("burst", 0.0, 1.6);
+        assertEquals(2, both.size());
+        assertEquals(0.25, both.get(0).timeSeconds(), 1e-9);
+        assertEquals(1.25, both.get(1).timeSeconds(), 1e-9);
+        for (var cue : both) {
+            assertEquals("right_hand", cue.locator());
+            assertEquals("v.speed = 2;", cue.preEffectScript());
+        }
     }
 
     @Test void particleCuesCarryTheAuthoredLocatorAndPreEffectScript() throws Exception {

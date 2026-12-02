@@ -402,7 +402,9 @@ public final class BbmodelAnimationLibrary {
             for (int pass = 0; pass < 64; pass++) {
                 double at = cue.timeSeconds() + pass * length;
                 if (at > to) break;
-                if (at > from) fired.add(new Cue(at, cue.name()));
+                // The pass moves the time, never the author's payload: a cue on its second pass must
+                // still name its locator and its pre-effect script.
+                if (at > from) fired.add(new Cue(at, cue.name(), cue.locator(), cue.preEffectScript()));
             }
         }
         fired.sort(Comparator.comparingDouble(Cue::timeSeconds));
