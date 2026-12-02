@@ -14,43 +14,94 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Bounded Blockbench cube-project importer; archival metadata does not imply animation support. */
+/**
+ * Bounded Blockbench cube-project importer; archival metadata does not imply animation support.
+ *
+ * <p>The importer is deliberately forgiving about <em>optional</em> metadata and strict about
+ * <em>structure</em>. A project authored by Blockbench 4.0 through 5.x, or by an exporter that leaves
+ * fields out, imports through a documented downgrade path and reports it through
+ * {@link BbmodelDiagnostic}; a project whose identities collide, whose geometry is not finite, or
+ * whose references point nowhere still fails, because silently accepting that would hand a Host a
+ * document it cannot draw.
+ */
 public final class BbmodelJsonImporter {
     private BbmodelJsonImporter() {}
     /** Default supported Blockbench formats use ZYX. XYZ is an explicit host override for documented plugin sources. */
     public enum RotationOrder { ZYX, XYZ }
+    /** Upper bound on retained degradation notes; a hostile project cannot grow this without bound. */
+    private static final int MAX_DIAGNOSTICS=512;
+    private static final float[] ZERO={0,0,0};
+    private static final float[] ONES={1,1,1};
+
     /**
      * Imports a project whose retained allocations are <em>not</em> kept charged: the construction
      * quota is released on return. Use {@link #importAsset} for documents that outlive the call.
      */
     public static ModelDocument importJson(byte[] bytes,DecodePolicy policy,ResourceBudget budget,CancellationToken cancellation) throws IOException {
-        return importJson(bytes,policy,budget,cancellation,RotationOrder.ZYX);
+        return importJson(bytes,policy,budget,cancellation,RotationOrder.ZYX,null);
     }
     /** Explicit authoring-order override; it never infers an undocumented order from project metadata. */
     public static ModelDocument importJson(byte[] bytes,DecodePolicy policy,ResourceBudget budget,CancellationToken cancellation,RotationOrder order) throws IOException {
+        return importJson(bytes,policy,budget,cancellation,order,null);
+    }
+    /**
+     * Imports a project and appends every degradation note to {@code diagnostics}.
+     *
+     * <p>{@code diagnostics} may be {@code null}, in which case notes are discarded. A supplied list
+     * must be mutable and owned by the caller; it receives at most 512 entries.
+     */
+    public static ModelDocument importJson(byte[] bytes,DecodePolicy policy,ResourceBudget budget,CancellationToken cancellation,RotationOrder order,List<BbmodelDiagnostic> diagnostics) throws IOException {
         Objects.requireNonNull(order);
         try (var quota=new BoundedJson.Quota(policy,budget,cancellation)) {
-            return new Builder(BoundedJson.read(bytes,quota),quota,order).build();
+            return new Builder(BoundedJson.read(bytes,quota),quota,order,diagnostics).build();
         } catch (IllegalArgumentException | ArithmeticException exception) {
             throw new IOException("Invalid BBModel project",exception);
         }
     }
     /** Imports a project and keeps its retained allocations charged until the returned asset closes. */
     public static ModelAsset importAsset(byte[] bytes,DecodePolicy policy,ResourceBudget budget,CancellationToken cancellation,RotationOrder order) throws IOException {
+        return importAsset(bytes,policy,budget,cancellation,order,null);
+    }
+    /** Imports a project, keeps its allocations charged, and reports degradations like {@link #importJson}. */
+    public static ModelAsset importAsset(byte[] bytes,DecodePolicy policy,ResourceBudget budget,CancellationToken cancellation,RotationOrder order,List<BbmodelDiagnostic> diagnostics) throws IOException {
         Objects.requireNonNull(order);
         try (var quota=new BoundedJson.Quota(policy,budget,cancellation)) {
             ModelDocument document;
-            try { document=new Builder(BoundedJson.read(bytes,quota),quota,order).build(); }
+            try { document=new Builder(BoundedJson.read(bytes,quota),quota,order,diagnostics).build(); }
             catch (IllegalArgumentException | ArithmeticException exception) { throw new IOException("Invalid BBModel project",exception); }
             return new ModelAsset(document,quota.transfer());
         }
     }
     /** Imports a project with the documented ZYX order and keeps its allocations charged. */
     public static ModelAsset importAsset(byte[] bytes,DecodePolicy policy,ResourceBudget budget,CancellationToken cancellation) throws IOException {
-        return importAsset(bytes,policy,budget,cancellation,RotationOrder.ZYX);
+        return importAsset(bytes,policy,budget,cancellation,RotationOrder.ZYX,null);
     }
 
     private record Node(JsonObject data,int parent,String type,int ordinal) {}
+    /** Numeric project version; {@code text} keeps the authored form for diagnostics. */
+    private record Version(int major,int minor,String text) {
+        /** Returns {@code null} when the text is absent or not a {@code major[.minor]} number. */
+        static Version parse(String text) {
+            if (text==null) return null;
+            String trimmed=text.trim();
+            if (trimmed.isEmpty()) return null;
+            int dot=trimmed.indexOf('.');
+            try {
+                int major=Integer.parseInt(dot<0?trimmed:trimmed.substring(0,dot).trim());
+                int minor=dot<0?0:Integer.parseInt(trimmed.substring(dot+1).trim());
+                return new Version(major,minor,trimmed);
+            } catch (NumberFormatException unreadable) {
+                return null;
+            }
+        }
+    }
+    /** How a single number stands in for a multi-component vector. */
+    private enum ScalarMode {
+        /** One value on every axis; a uniform scale or an inflate applied to a whole box. */
+        UNIFORM,
+        /** Z only, which is what a scalar angle means for an unrotated Blockbench pivot. */
+        Z_AXIS
+    }
     private static final String[] DIRECTIONS={"east","west","up","down","south","north"};
     // Perimeter order, outward for positive dimensions. Source strip vertices are reordered 1,0,2,3.
     private static final int[][] CORNERS={{6,7,5,4},{3,2,0,1},{6,2,3,7},{5,1,0,4},{7,3,1,5},{2,6,4,0}};
@@ -60,25 +111,53 @@ public final class BbmodelJsonImporter {
         final JsonObject root,meta;
         final BoundedJson.Quota quota;
         final RotationOrder order;
+        final List<BbmodelDiagnostic> diagnostics;
         final Map<String,JsonObject> elements=new LinkedHashMap<>(),groups=new LinkedHashMap<>();
         final Map<String,Integer> ordinals=new HashMap<>(),textures=new HashMap<>();
-        final Set<String> seen=new HashSet<>();
+        final Set<String> seen=new HashSet<>(),reported=new HashSet<>();
         final List<Node> nodes=new ArrayList<>();
         final List<Material> materials=new ArrayList<>();
         final Map<Integer,MeshBuilder> meshes=new LinkedHashMap<>();
         final List<Locator> locators=new ArrayList<>();
         final int width,height;
-        final boolean modern,defaultTexture,defaultBox;
-        Builder(JsonObject root,BoundedJson.Quota quota,RotationOrder order) throws IOException {
-            this.root=root; this.quota=quota; this.order=order;
+        /**
+         * True when {@code groups[]} is the archival definition of a group, as in 5.0 and in every
+         * version this importer has to guess. False for 4.x, where the outliner entry itself carries
+         * the group fields and {@code groups[]} only back-fills what the entry omits.
+         */
+        final boolean groupsAuthoritative,defaultTexture,defaultBox;
+        /** Set when the caller supplied an immutable list, so later notes are dropped instead of thrown. */
+        boolean sinkClosed;
+        Builder(JsonObject root,BoundedJson.Quota quota,RotationOrder order,List<BbmodelDiagnostic> diagnostics) throws IOException {
+            this.root=root; this.quota=quota; this.order=order; this.diagnostics=diagnostics;
             meta=object(required(root,"meta"),"meta");
-            String version=string(required(meta,"format_version"),"format_version");
-            if (!Set.of("4.9","4.10","5.0").contains(version)) throw new IOException("Unsupported BBModel version: "+version);
-            modern=version.equals("5.0");
+            String versionText=readOptionalString(meta,"format_version");
+            Version version=Version.parse(versionText);
+            if (version==null) {
+                groupsAuthoritative=true;
+                warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.VERSION_DOWNGRADE,
+                        "format_version is missing or unreadable ("+describe(versionText)+"); newest 5.0 rules assumed");
+            } else if (version.major()<4) {
+                throw new IOException("Unsupported BBModel version: "+version.text());
+            } else if (version.major()>5 || (version.major()==5 && version.minor()>0)) {
+                groupsAuthoritative=true;
+                warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.VERSION_DOWNGRADE,
+                        "format_version "+version.text()+" is newer than 5.0; newest rules assumed");
+            } else if (version.major()>=5) {
+                groupsAuthoritative=true;
+            } else {
+                groupsAuthoritative=false;
+                if (version.minor()<9) {
+                    warn(ImportDiagnostic.Severity.INFO,BbmodelDiagnostic.VERSION_DOWNGRADE,
+                            "format_version "+version.text()+" uses the legacy 4.x import path; group fields are read from the outliner first");
+                }
+            }
             String format=string(required(meta,"model_format"),"model_format");
             if (!Set.of("free","bedrock","bedrock_block").contains(format)) throw new IOException("Unsupported BBModel project format: "+format);
-            defaultTexture=!format.equals("free"); defaultBox=bool(meta,"box_uv",false);
-            var resolution=optionalObject(root,"resolution"); width=dimension(resolution,"width",16); height=dimension(resolution,"height",16);
+            defaultTexture=!format.equals("free"); defaultBox=readBool(meta,"box_uv",false,"meta.box_uv");
+            var resolution=readObjectOrEmpty(root,"resolution","resolution");
+            width=dimension(resolution,"width",16,"resolution.width");
+            height=dimension(resolution,"height",16,"resolution.height");
             dimensions(width,height);
         }
         ModelDocument build() throws IOException {
@@ -87,8 +166,13 @@ public final class BbmodelJsonImporter {
             int ordinal=0;
             for (JsonValue raw : optionalArray(root,"elements")) {
                 var element=object(raw,"element"); String uuid=uuid(element);
-                String type=optionalString(element,"type","cube");
-                if (!Set.of("cube","locator").contains(type)) throw new IOException("Unsupported BBModel element: "+type);
+                String type=readString(element,"type","cube","element.type");
+                if (!type.equals("cube") && !type.equals("locator")) {
+                    // `mesh` elements carry vertices this importer does not rebuild; every other type
+                    // has no geometry at all. Both stay as a transform-only bone rather than failing.
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.ELEMENT_DEGRADED,
+                            "element "+uuid+" has type '"+type+"'; it is kept as a transform-only bone");
+                }
                 if (elements.putIfAbsent(uuid,element)!=null) throw new IOException("Duplicate element UUID");
                 ordinals.put(uuid,ordinal++);
             }
@@ -98,10 +182,26 @@ public final class BbmodelJsonImporter {
             }
             JsonValue outliner=root.values().get("outliner");
             if (outliner==null) {
-                if (!groups.isEmpty()) throw new IOException("Groups require an outliner");
+                if (!groups.isEmpty()) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.GROUP_UNPLACED,
+                            "project defines "+groups.size()+" group(s) without an outliner; the groups are ignored and their elements attach to the root bone");
+                }
                 for (String uuid : elements.keySet()) visit(new JsonString(uuid),-1,0);
             } else for (JsonValue entry : array(outliner,"outliner").values()) visit(entry,-1,0);
-            if (seen.size()!=elements.size()+groups.size()) throw new IOException("Unplaced element or group");
+            // Legacy parity: an element the outliner never mentions is still drawable, so it is attached
+            // to the root instead of failing the whole project.
+            for (String uuid : elements.keySet()) {
+                if (seen.contains(uuid)) continue;
+                warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.ORPHAN_ATTACHED,
+                        "element "+uuid+" is not placed in the outliner; attached to the root bone");
+                visit(new JsonString(uuid),-1,0);
+            }
+            for (String uuid : groups.keySet()) {
+                if (!seen.contains(uuid)) {
+                    warn(ImportDiagnostic.Severity.INFO,BbmodelDiagnostic.GROUP_UNPLACED,
+                            "group "+uuid+" is not placed in the outliner; ignored");
+                }
+            }
             int n=nodes.size(); quota.charge(Math.multiplyExact((long)n,1024));
             var names=new ArrayList<String>(n); var uniqueNames=new HashSet<String>();
             int[] parents=new int[n],glow=new int[n]; Arrays.fill(glow,255);
@@ -109,28 +209,33 @@ public final class BbmodelJsonImporter {
             boolean[] ownHidden=new boolean[n],childrenHidden=new boolean[n];
             for (int index=0;index<n;index++) {
                 quota.cancellation.check(); var node=nodes.get(index); JsonObject data=node.data();
-                String sourceName=optionalString(data,"name",node.type());
-                if (sourceName.isBlank()) sourceName=node.type();
+                String type=node.type();
+                String sourceName=readString(data,"name",type,"node.name");
+                if (sourceName.isBlank()) sourceName=type;
                 String name=sourceName;
                 if (!uniqueNames.add(name)) {
                     name=sourceName+"@"+uuid(data);
                     while (!uniqueNames.add(name)) name+="@";
                 }
                 names.add(name); parents[index]=node.parent();
-                float[] pivot=vector(data,node.type().equals("locator")?"position":"origin",new float[3]);
-                float[] angles=convertRotation(vector(data,"rotation",new float[3]),order);
-                rejectScale(data);
-                for (int axis=0;axis<3;axis++) { pivots[index*3+axis]=finite(pivot[axis]/16.0); rotations[index*3+axis]=angles[axis]; }
-                boolean hidden=!bool(data,"visibility",true)||!bool(data,"export",true);
+                float[] pivot=readFloats(data,type.equals("locator")?"position":"origin",3,ZERO,ScalarMode.UNIFORM,"node."+(type.equals("locator")?"position":"origin"));
+                float[] angles=convertRotation(readFloats(data,"rotation",3,ZERO,ScalarMode.Z_AXIS,"node.rotation"),order);
+                float[] scale=readFloats(data,"scale",3,ONES,ScalarMode.UNIFORM,"node.scale");
+                for (int axis=0;axis<3;axis++) {
+                    pivots[index*3+axis]=finite(pivot[axis]/16.0);
+                    rotations[index*3+axis]=angles[axis];
+                    scales[index*3+axis]=scale[axis];
+                }
+                boolean hidden=!readBool(data,"visibility",true,"visibility")||!readBool(data,"export",true,"export");
                 ownHidden[index]=hidden; childrenHidden[index]=hidden;
-                if (node.type().equals("cube")) cube(data,index,node.ordinal());
-                else if (node.type().equals("locator")) {
+                if (type.equals("cube")) cube(data,index,node.ordinal());
+                else if (type.equals("locator")) {
                     quota.charge(512);
                     float[] offset={pivots[index*3],pivots[index*3+1],pivots[index*3+2]};
-                    locators.add(new Locator(sourceName,index,offset,angles,bool(data,"ignore_inherited_scale",false)));
+                    locators.add(new Locator(sourceName,index,offset,angles,readBool(data,"ignore_inherited_scale",false,"ignore_inherited_scale")));
                 }
             }
-            String identity=optionalString(root,"model_identifier",optionalString(root,"name","bbmodel"));
+            String identity=readString(root,"model_identifier",readString(root,"name","bbmodel","root.name"),"root.model_identifier");
             if (identity.isBlank()) identity="bbmodel";
             var resultMeshes=new ArrayList<Mesh>();
             for (var entry : meshes.entrySet()) resultMeshes.add(entry.getValue().finish(identity+"/material/"+entry.getKey()));
@@ -144,35 +249,56 @@ public final class BbmodelJsonImporter {
             if (entry instanceof JsonString reference) {
                 String uuid=reference.value(); var data=elements.get(uuid);
                 if (data==null || !seen.add(uuid)) throw new IOException("Unknown or repeated outliner element");
-                quota.charge(512); nodes.add(new Node(data,parent,optionalString(data,"type","cube"),ordinals.get(uuid)));
+                quota.charge(512); nodes.add(new Node(data,parent,readString(data,"type","cube","element.type"),ordinals.get(uuid)));
             } else {
                 var hierarchy=object(entry,"outliner group"); String uuid=uuid(hierarchy);
                 if (elements.containsKey(uuid) || !seen.add(uuid)) throw new IOException("Repeated outliner group UUID");
-                JsonObject data=modern?groups.get(uuid):hierarchy;
-                if (data==null) throw new IOException("Missing v5 group definition");
-                if (!modern && groups.putIfAbsent(uuid,data)!=null) throw new IOException("Repeated group definition");
+                JsonObject data=mergeGroup(hierarchy,groups.get(uuid));
                 quota.charge(512); int index=nodes.size(); nodes.add(new Node(data,parent,"group",0));
                 for (JsonValue child : optionalArray(hierarchy,"children")) visit(child,index,depth+1);
             }
+        }
+        /**
+         * Combines the two places a group may be defined.
+         *
+         * <p>5.0 keeps the group fields in {@code groups[]} and only its children in the outliner;
+         * 4.x keeps them inline and may not carry {@code groups[]} at all. Both shapes are read for
+         * every version, and the version only decides which side wins a field both sides define, so a
+         * sparse 4.9/4.10 outliner entry no longer loses its name, origin or rotation.
+         */
+        JsonObject mergeGroup(JsonObject inline,JsonObject archive) {
+            if (archive==null) return inline;
+            JsonObject primary=groupsAuthoritative?archive:inline,secondary=groupsAuthoritative?inline:archive;
+            var merged=new LinkedHashMap<String,JsonValue>(secondary.values());
+            merged.putAll(primary.values());
+            JsonValue children=inline.values().get("children");
+            if (children!=null) merged.put("children",children);
+            return new JsonObject(merged);
         }
         void loadTextures() throws IOException {
             materials.add(new Material("bbmodel:untextured",width,height,List.of()));
             for (JsonValue raw : optionalArray(root,"textures")) {
                 quota.cancellation.check(); quota.charge(512);
-                var texture=object(raw,"texture");
-                int uvWidth=dimension(texture,"uv_width",width),uvHeight=dimension(texture,"uv_height",height);
+                if (!(raw instanceof JsonObject texture)) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,"texture entry is not an object; skipped");
+                    continue;
+                }
+                int uvWidth=dimension(texture,"uv_width",width,"textures.uv_width"),uvHeight=dimension(texture,"uv_height",height,"textures.uv_height");
                 if (defaultTexture) { uvWidth=width; uvHeight=height; }
                 dimensions(uvWidth,uvHeight);
                 int material=materials.size();
-                String name=optionalString(texture,"uuid","texture-"+(material-1));
-                if (name.isBlank() || textures.putIfAbsent(name,material)!=null) throw new IOException("Duplicate or blank texture UUID");
+                String name=readString(texture,"uuid","texture-"+(material-1),"textures.uuid");
+                if (name.isBlank()) name="texture-"+(material-1);
+                if (textures.putIfAbsent(name,material)!=null) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_NORMALIZED,
+                            "texture uuid '"+name+"' repeats; the first definition keeps the reference");
+                }
                 var resources=new ArrayList<ResourceKey>();
-                JsonValue reference=texture.values().get("relative_path");
-                if (reference==null) reference=texture.values().get("path");
-                if (reference!=null) {
-                    String path=string(reference,"texture path");
+                String path=readOptionalString(texture,"relative_path");
+                if (path==null || path.isBlank()) path=readOptionalString(texture,"path");
+                if (path!=null && !path.isBlank()) {
                     // Raw editor paths remain archived data and never become filesystem authority.
-                    try { resources.add(new ResourceKey(path)); } catch (IllegalArgumentException ignored) { /* archival only */ }
+                    try { resources.add(new ResourceKey(path)); } catch (IllegalArgumentException unsafe) { /* archival only */ }
                 }
                 materials.add(new Material(name,uvWidth,uvHeight,resources));
             }
@@ -184,9 +310,19 @@ public final class BbmodelJsonImporter {
             JsonValue reference=face.values().get("texture");
             if (reference==JsonNull.INSTANCE) return -1;
             if (reference==null || reference instanceof JsonBoolean b&&!b.value()) return defaultTexture&&materials.size()>1?1:0;
+            int fallback=defaultTexture&&materials.size()>1?1:0;
             if (reference instanceof JsonNumber number) {
-                double rawIndex=number.value(); if (rawIndex!=Math.rint(rawIndex) || rawIndex<0 || rawIndex>Integer.MAX_VALUE) throw new IOException("Nonintegral texture index"); int index=(int)rawIndex;
-                if (index<0 || index>=materials.size()-1) throw new IOException("Unknown texture index"); return index+1;
+                double rawIndex=number.value();
+                if (rawIndex!=Math.rint(rawIndex) || rawIndex<0 || rawIndex>Integer.MAX_VALUE) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.TEXTURE_REFERENCE_DEGRADED,"non-integral texture index "+rawIndex+" ignored");
+                    return fallback;
+                }
+                int index=(int)rawIndex;
+                if (index>=materials.size()-1) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.TEXTURE_REFERENCE_DEGRADED,"texture index "+index+" has no material; the default material is used");
+                    return fallback;
+                }
+                return index+1;
             }
             if (reference instanceof JsonString text) {
                 Integer material=textures.get(text.value()); if (material!=null) return material;
@@ -195,23 +331,32 @@ public final class BbmodelJsonImporter {
                     if (index>=0 && index<materials.size()-1) return index+1;
                 } catch (NumberFormatException ignored) { /* not a numeric reference */ }
             }
-            throw new IOException("Unknown face texture reference");
+            warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.TEXTURE_REFERENCE_DEGRADED,"a face texture reference could not be resolved; the default material is used");
+            return fallback;
         }
         void cube(JsonObject cube,int bone,int ordinal) throws IOException {
-            if (bool(cube,"rescale",false)) throw new IOException("BBModel rescale cubes are not supported");
-            float[] from=vector(cube,"from",new float[3]),to=vector(cube,"to",new float[] {1,1,1});
-            float[] stretch=vector(cube,"stretch",new float[] {1,1,1}); float inflate=number(cube,"inflate",0);
+            if (readBool(cube,"rescale",false,"cube.rescale")) {
+                warn(ImportDiagnostic.Severity.INFO,BbmodelDiagnostic.CUBE_RESCALE_IGNORED,
+                        "cube marked rescale is imported with its authored box and UVs; the flag is archival only");
+            }
+            float[] from=readFloats(cube,"from",3,ZERO,ScalarMode.UNIFORM,"cube.from"),to=readFloats(cube,"to",3,ONES,ScalarMode.UNIFORM,"cube.to");
+            float[] stretch=readFloats(cube,"stretch",3,ONES,ScalarMode.UNIFORM,"cube.stretch");
+            float inflate=readNumber(cube,"inflate",0,"cube.inflate");
             float[][] points=new float[8][3];
             for (int corner=0;corner<8;corner++) for (int axis=0;axis<3;axis++) {
                 double center=((double)from[axis]+to[axis])/2,extent=(((double)to[axis]-from[axis])/2+inflate)*stretch[axis];
                 points[corner][axis]=finite((center+((corner&(4>>axis))==0?-extent:extent))/16);
             }
-            boolean box=bool(cube,"box_uv",defaultBox),mirror=bool(cube,"mirror_uv",false);
-            var faces=optionalObject(cube,"faces");
-            for (String name : faces.values().keySet()) if (!Arrays.asList(DIRECTIONS).contains(name)) throw new IOException("Unknown cube face");
+            boolean box=readBool(cube,"box_uv",defaultBox,"cube.box_uv"),mirror=readBool(cube,"mirror_uv",false,"cube.mirror_uv");
+            var faces=readObjectOrEmpty(cube,"faces","cube.faces");
+            for (String name : faces.values().keySet()) {
+                if (!Arrays.asList(DIRECTIONS).contains(name)) {
+                    warn(ImportDiagnostic.Severity.INFO,BbmodelDiagnostic.FIELD_DEFAULTED,"cube face '"+name+"' is not a Blockbench direction; ignored");
+                }
+            }
             double[][] rectangles=null;
             if (box) {
-                float[] offset=vector(cube,"uv_offset",new float[2]);
+                float[] offset=readFloats(cube,"uv_offset",2,new float[2],ScalarMode.UNIFORM,"cube.uv_offset");
                 double x=Math.floor((double)to[0]-from[0]+1e-7),y=Math.floor((double)to[1]-from[1]+1e-7),z=Math.floor((double)to[2]-from[2]+1e-7);
                 rectangles=new double[][] {{0,z,z,y},{z+x,z,z,y},{z+x,z,-x,-z},{z+2*x,0,-x,z},{2*z+x,z,x,y},{z,z,x,y}};
                 for (double[] rectangle : rectangles) {
@@ -226,15 +371,157 @@ public final class BbmodelJsonImporter {
                 double[] rectangle;
                 if (box) rectangle=rectangles[direction];
                 else {
-                    float[] uv=vector(face,"uv",new float[4]); rectangle=new double[] {uv[0],uv[1],(double)uv[2]-uv[0],(double)uv[3]-uv[1]};
+                    float[] uv=readFloats(face,"uv",4,new float[4],ScalarMode.UNIFORM,"face.uv");
+                    rectangle=new double[] {uv[0],uv[1],(double)uv[2]-uv[0],(double)uv[3]-uv[1]};
                 }
-                int turn=integer(face,"rotation",0);
-                if (turn%90!=0 || turn<0 || turn>=360) throw new IOException("Unsupported UV rotation");
+                int turn=readInt(face,"rotation",0,"face.rotation");
+                if (turn%90!=0 || turn<0 || turn>=360) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.UV_ROTATION_IGNORED,
+                            "UV rotation "+turn+" is not a quarter turn; the face keeps its unturned mapping");
+                    turn=0;
+                }
                 MeshBuilder mesh=meshes.get(material);
                 if (mesh==null) { mesh=new MeshBuilder(material,quota); meshes.put(material,mesh); }
                 var texture=materials.get(material);
                 mesh.face(bone,ordinal,direction,points,rectangle,texture.textureWidth(),texture.textureHeight(),turn/90,mirror);
             }
+        }
+        /** Records one degradation, de-duplicated so a repeated defect cannot crowd out distinct ones. */
+        void warn(ImportDiagnostic.Severity severity,String code,String message) {
+            if (diagnostics==null || sinkClosed || diagnostics.size()>=MAX_DIAGNOSTICS) return;
+            if (!reported.add(code+"|"+message)) return;
+            try { diagnostics.add(new BbmodelDiagnostic(severity,code,message)); }
+            catch (UnsupportedOperationException immutable) { sinkClosed=true; }
+        }
+        private String describe(String text) {
+            return text==null?"absent":"'"+text+"'";
+        }
+        private String readOptionalString(JsonObject object,String field) {
+            JsonValue value=object.values().get(field);
+            if (value==null || value==JsonNull.INSTANCE) return null;
+            if (value instanceof JsonString text) return text.value();
+            warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,"'"+field+"' is not a string; treated as absent");
+            return null;
+        }
+        private String readString(JsonObject object,String field,String fallback,String context) {
+            JsonValue value=object.values().get(field);
+            if (value==null || value==JsonNull.INSTANCE) return fallback;
+            if (value instanceof JsonString text) return text.value();
+            warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not a string; '"+fallback+"' used");
+            return fallback;
+        }
+        private boolean readBool(JsonObject object,String field,boolean fallback,String context) {
+            JsonValue value=object.values().get(field);
+            if (value==null || value==JsonNull.INSTANCE) return fallback;
+            if (value instanceof JsonBoolean bool) return bool.value();
+            if (value instanceof JsonNumber number) return number.value()!=0;
+            if (value instanceof JsonString text) {
+                String trimmed=text.value().trim();
+                if (trimmed.equalsIgnoreCase("true")||trimmed.equals("1")) return true;
+                if (trimmed.equalsIgnoreCase("false")||trimmed.equals("0")) return false;
+            }
+            warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not a boolean; "+fallback+" used");
+            return fallback;
+        }
+        private int readInt(JsonObject object,String field,int fallback,String context) {
+            JsonValue value=object.values().get(field);
+            if (value==null || value==JsonNull.INSTANCE) return fallback;
+            double raw;
+            if (value instanceof JsonNumber number) raw=number.value();
+            else if (value instanceof JsonString text) {
+                try { raw=Double.parseDouble(text.value().trim()); }
+                catch (NumberFormatException unreadable) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not a number; "+fallback+" used");
+                    return fallback;
+                }
+            } else {
+                warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not a number; "+fallback+" used");
+                return fallback;
+            }
+            if (!Double.isFinite(raw) || raw<Integer.MIN_VALUE || raw>Integer.MAX_VALUE) {
+                warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is out of range; "+fallback+" used");
+                return fallback;
+            }
+            int rounded=(int)Math.rint(raw);
+            if (rounded!=raw) {
+                warn(ImportDiagnostic.Severity.INFO,BbmodelDiagnostic.FIELD_NORMALIZED,context+" was fractional and is rounded to "+rounded);
+            }
+            return rounded;
+        }
+        private float readNumber(JsonObject object,String field,float fallback,String context) throws IOException {
+            JsonValue value=object.values().get(field);
+            if (value==null || value==JsonNull.INSTANCE) return fallback;
+            if (value instanceof JsonNumber number) return finite(number.value());
+            if (value instanceof JsonString text) {
+                try { return finite(Double.parseDouble(text.value().trim())); }
+                catch (NumberFormatException unreadable) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not a number; "+fallback+" used");
+                    return fallback;
+                }
+            }
+            warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not a number; "+fallback+" used");
+            return fallback;
+        }
+        /**
+         * Reads {@code length} floats, tolerating the shapes real exporters write.
+         *
+         * <p>A bare number is accepted as a whole-vector shorthand, a short array is padded from the
+         * fallback and a non-numeric component falls back per component, so one odd field cannot
+         * fail an otherwise importable project.
+         */
+        private float[] readFloats(JsonObject object,String field,int length,float[] fallback,ScalarMode mode,String context) throws IOException {
+            JsonValue value=object.values().get(field);
+            if (value==null || value==JsonNull.INSTANCE) return fallback.clone();
+            if (value instanceof JsonNumber number) {
+                if (length!=3) {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is a scalar where "+length+" components are required; the default is used");
+                    return fallback.clone();
+                }
+                double scalar=finite(number.value());
+                float[] result=mode==ScalarMode.Z_AXIS?new float[] {0,0,(float)scalar}:new float[] {(float)scalar,(float)scalar,(float)scalar};
+                warn(ImportDiagnostic.Severity.INFO,BbmodelDiagnostic.FIELD_NORMALIZED,
+                        context+" was authored as a single number and is expanded to ["+result[0]+","+result[1]+","+result[2]+"]");
+                return result;
+            }
+            if (!(value instanceof JsonArray array)) {
+                warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not an array; the default is used");
+                return fallback.clone();
+            }
+            var values=array.values();
+            float[] result=fallback.clone();
+            int count=Math.min(length,values.size());
+            if (values.size()!=length) {
+                warn(ImportDiagnostic.Severity.INFO,BbmodelDiagnostic.FIELD_NORMALIZED,
+                        context+" has "+values.size()+" component(s) instead of "+length+"; missing components keep the default");
+            }
+            for (int i=0;i<count;i++) {
+                JsonValue component=values.get(i);
+                if (component instanceof JsonNumber number) result[i]=finite(number.value());
+                else if (component instanceof JsonString text) {
+                    try { result[i]=finite(Double.parseDouble(text.value().trim())); }
+                    catch (NumberFormatException unreadable) {
+                        warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+"["+i+"] is not a number; the default is used");
+                    }
+                } else {
+                    warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+"["+i+"] is not a number; the default is used");
+                }
+            }
+            return result;
+        }
+        private JsonObject readObjectOrEmpty(JsonObject object,String field,String context) {
+            JsonValue value=object.values().get(field);
+            if (value==null || value==JsonNull.INSTANCE) return new JsonObject(Map.of());
+            if (value instanceof JsonObject nested) return nested;
+            warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not an object; treated as empty");
+            return new JsonObject(Map.of());
+        }
+        private int dimension(JsonObject object,String field,int fallback,String context) {
+            int value=readInt(object,field,fallback,context);
+            if (value<1) {
+                warn(ImportDiagnostic.Severity.WARNING,BbmodelDiagnostic.FIELD_DEFAULTED,context+" is not positive; "+fallback+" used");
+                return fallback;
+            }
+            return value;
         }
     }
 
@@ -281,10 +568,6 @@ public final class BbmodelJsonImporter {
         }
     }
 
-    private static void rejectScale(JsonObject data) throws IOException {
-        float[] scale=vector(data,"scale",new float[] {1,1,1});
-        for (float value : scale) if (value!=1) throw new IOException("Nonidentity node scale is not supported");
-    }
     private static String uuid(JsonObject object) throws IOException {
         String value=string(required(object,"uuid"),"uuid"); if (value.isBlank()) throw new IOException("Blank UUID"); return value;
     }
@@ -297,52 +580,11 @@ public final class BbmodelJsonImporter {
     private static JsonArray array(JsonValue value,String field) throws IOException {
         if (value instanceof JsonArray array) return array; throw new IOException("Expected array: "+field);
     }
-    private static JsonObject optionalObject(JsonObject object,String field) throws IOException {
-        JsonValue value=object.values().get(field); return value==null?new JsonObject(Map.of()):object(value,field);
-    }
     private static List<JsonValue> optionalArray(JsonObject object,String field) throws IOException {
         JsonValue value=object.values().get(field); return value==null?List.of():array(value,field).values();
     }
     private static String string(JsonValue value,String field) throws IOException {
         if (value instanceof JsonString string) return string.value(); throw new IOException("Expected string: "+field);
-    }
-    private static String optionalString(JsonObject object,String field,String fallback) throws IOException {
-        JsonValue value=object.values().get(field); return value==null?fallback:string(value,field);
-    }
-    private static boolean bool(JsonObject object,String field,boolean fallback) throws IOException {
-        JsonValue value=object.values().get(field); if (value==null) return fallback;
-        if (value instanceof JsonBoolean bool) return bool.value(); throw new IOException("Expected boolean: "+field);
-    }
-    /**
-     * Reads a whole number, rejecting a fractional literal.
-     *
-     * <p>{@code JsonNumber} stores a double, so integrality is checked explicitly rather than relying
-     * on {@code BigDecimal.intValueExact}. Rounding 1.5 to 2 would accept input the format forbids.
-     */
-    private static int integer(JsonObject object,String field,int fallback) throws IOException {
-        JsonValue value=object.get(field); if (value==null) return fallback;
-        if (!(value instanceof JsonNumber number)) throw new IOException("Expected integer: "+field);
-        double raw=number.value();
-        if (raw!=Math.rint(raw) || raw<Integer.MIN_VALUE || raw>Integer.MAX_VALUE)
-            throw new IOException("Nonintegral or out-of-range integer: "+field);
-        return (int)raw;
-    }
-    private static int dimension(JsonObject object,String field,int fallback) throws IOException {
-        int result=integer(object,field,fallback); if (result<1) throw new IOException("Nonpositive texture dimension"); return result;
-    }
-    private static float number(JsonObject object,String field,float fallback) throws IOException {
-        JsonValue value=object.values().get(field); if (value==null) return fallback;
-        if (value instanceof JsonNumber number) return finite(number.value()); throw new IOException("Expected number: "+field);
-    }
-    private static float[] vector(JsonObject object,String field,float[] fallback) throws IOException {
-        JsonValue value=object.values().get(field); if (value==null) return fallback;
-        var values=array(value,field).values(); if (values.size()!=fallback.length) throw new IOException("Invalid vector length: "+field);
-        float[] result=new float[fallback.length];
-        for (int i=0;i<result.length;i++) {
-            if (!(values.get(i) instanceof JsonNumber number)) throw new IOException("Expected vector number");
-            result[i]=finite(number.value());
-        }
-        return result;
     }
     private static float finite(double value) throws IOException {
         float result=(float)value; if (!Float.isFinite(result)) throw new IOException("Non-finite BBModel geometry"); return result;

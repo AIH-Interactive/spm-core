@@ -76,15 +76,25 @@ class BbmodelImportTest {
         assertInstanceOf(ModelDocument.JsonArray.class,model.metadata().values().get("animations"));
         assertThrows(UnsupportedOperationException.class,()->model.metadata().values().clear());
     }
-    @Test void unsupportedMeshesUnknownReferencesDuplicateUuidsAndUnplacedElementsFail() {
+    @Test void structuralContradictionsFailWhileDowngradableShapesImport() throws Exception {
+        // These are contradictions rather than capability gaps: an outliner that points nowhere, a
+        // repeated placement, a duplicate identity, or geometry that is not a finite number.
         for (String source : new String[] {
-                project("4.10","{\"uuid\":\"cube\",\"type\":\"mesh\"}","[\"cube\"]",""),
                 project("4.10",CUBE,"[\"absent\"]",""),project("4.10",CUBE,"[\"cube\",\"cube\"]",""),
-                project("4.10",CUBE+","+CUBE,"[\"cube\"]",""),project("4.10",CUBE,"[]",""),
-                project("99.0",CUBE,"[\"cube\"]",""),
-                project("4.10",CUBE.replace("\"from\":[0,0,0]","\"from\":[1e999,0,0]"),"[\"cube\"]",""),
-                project("4.10",CUBE.replace("\"type\":\"cube\"","\"type\":\"cube\",\"rescale\":true"),"[\"cube\"]","")})
+                project("4.10",CUBE+","+CUBE,"[\"cube\"]",""),
+                project("4.10",CUBE.replace("\"from\":[0,0,0]","\"from\":[1e999,0,0]"),"[\"cube\"]","")})
             assertThrows(IOException.class,()->read(source));
+        // Everything below is drawable, so it imports through a documented downgrade instead of
+        // failing the package a Host was asked to load.
+        assertEquals(java.util.List.of("cube"),
+                read(project("4.10","{\"uuid\":\"cube\",\"type\":\"mesh\",\"name\":\"cube\"}","[\"cube\"]","")).skeleton().names(),
+                "a mesh element survives as a transform-only bone");
+        assertEquals(1,read(project("4.10",CUBE,"[]","")).skeleton().boneCount(),
+                "an element missing from the outliner attaches to the root bone");
+        assertEquals(1,read(project("4.10",CUBE,"[\"cube\"]","").replace("\"4.10\"","\"99.0\"")).meshes().size(),
+                "a version newer than the implemented semantics imports under the newest rules");
+        assertEquals(1,read(project("4.10",CUBE.replace("\"type\":\"cube\"","\"type\":\"cube\",\"rescale\":true"),"[\"cube\"]","")).meshes().size(),
+                "a rescale cube keeps its authored geometry");
     }
     @Test void reusedStrictReaderChecksBudgetDepthUtf8DuplicatesAndCancellation() throws Exception {
         byte[] input=project("4.10",CUBE,"[\"cube\"]","").getBytes(StandardCharsets.UTF_8);

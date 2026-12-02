@@ -53,7 +53,7 @@ By repository policy (enforced by [`scripts/audit_core.py`](scripts/audit_core.p
 | `format-common` | Shared bounded JSON reader and quota accounting (`BoundedJson`). |
 | `format-ysm` | YSM V1/V2 raw archives (`YsmArchiveCodec`), V3 encrypted envelopes (`YsmEnvelopeCodec`), historical compiled payloads 1–32 (`YsmHistoricalCodec`, `YsmModelImporter`). |
 | `format-bedrock` | Bounded Bedrock geometry (`minecraft:geometry` `1.12.0`/`1.16.0`) importer (`BedrockJsonImporter`). |
-| `format-bbmodel` | Bounded Blockbench `.bbmodel` cube-project importer (`BbmodelJsonImporter`, `ZYX` / `XYZ` rotation order). |
+| `format-bbmodel` | Bounded Blockbench `.bbmodel` project importer with a documented capability-downgrade path for 4.0–5.x projects (`BbmodelJsonImporter`, `ZYX` / `XYZ` rotation order, `BbmodelDiagnostic`) and a host-neutral clip evaluator for the animations it archives (`BbmodelAnimationLibrary`). |
 | `format-v3d` | Verified V3D package codec, manifest, metadata, and package validation (`V3dCodec`, `V3dManifest`, `V3dMetadata`, `V3dPackage`). |
 | `format-gltf` | Bounded glTF 2.0 and GLB v2 importer (`GltfModelImporter`, `GltfAccessors`, `GltfTransforms`). |
 | `format-figura` | Bounded `.figura`/`.figura.zip` and `avatar.nbt` importer (`FiguraAssetImporter`), NBT reader (`FiguraNbtDecoder`, `NbtReader`), vector math (`FiguraVectorApi`), and stateful avatar runtime (`FiguraAvatarRuntime`). |
@@ -160,8 +160,47 @@ Additional release/evidence tasks:
 
 - **Host responsibilities:** GPU vertex/bone buffers, render passes, shader layouts, resource reload fences, Minecraft/Loader adapters, Cloud/P2P identity & networking, and game-side effect execution belong to the Host (SPM), not `spm-core`.
 - **Native acceleration scope:** `NativeTransforms.load(path, expectedSha256)` never downloads binaries and rejects incompatible ABIs before activation. If a native load fails before binding, execution stays on the Java path; if a broken native library has already entered the JVM, a fresh process may be needed to replace bindings. `NativeComputeProvider` accelerates rigid bone/vertex evaluation; weighted `BDEF`/`SDEF`/`QDEF` + morph skinning executes on the Core scalar path.
-- **Format boundaries:** MMD (`PMX`/`PMD`/`VMD`), VRM/VRMA, FBX, and BVH are outside `spm-core`. Bedrock imports currently require one supported geometry per request. Unsupported BBModel mesh/plugin element types are rejected. Historical bone flags without an established allowed-source runtime mapping preserve exact archival values and report an explicit variant limitation rather than guessed behavior.
+- **Format boundaries:** MMD (`PMX`/`PMD`/`VMD`), VRM/VRMA, FBX, and BVH are outside `spm-core`. Bedrock imports currently require one supported geometry per request. BBModel projects import from `format_version` 4.0 upwards; element types without cube geometry (`mesh`, plugin types) are retained as transform-only bones, non-unit node scales and `rescale` cubes import instead of failing, and every such decision is reported as a `BbmodelDiagnostic` rather than applied silently. A Figura archive skips one unreadable `.bbmodel` with a `model-skipped` diagnostic while its siblings import; a batch whose models all fail, and every request-level limit, still fails as a whole. Historical bone flags without an established allowed-source runtime mapping preserve exact archival values and report an explicit variant limitation rather than guessed behavior.
 - **Verification honesty:** Core unit tests do not certify Minecraft/Loader compatibility-mod behavior or real Host Peer counting. Cross-compiled native targets (such as `aarch64-linux-android`) and unexecuted OS/ISA targets are recorded honestly in `scripts/platform_matrix.py` rather than claimed as executed support.
+
+---
+
+## Changelog
+
+### 1.3.4 — native BBModel/Figura compatibility and a public animation library
+
+A Host that imported real Blockbench and Figura work itself needed a converter in front of this
+runtime: `SpmModelParser` → `ModelDocument` only understood a narrow subset, and `.bbmodel`
+animation data was archived but not evaluable. This release moves that work into the Core format
+layer, so a plain `.bbmodel` yields geometry, textures and samplable keyframes with no Host-side
+pre-baking. Ten changes, each pinned by a module-level test:
+
+1. **Version capability instead of a whitelist.** `format_version` `4.0` and upwards imports;
+   `4.0–4.8` take the documented **downgrade path** (legacy 4.x group rules, reported as
+   `version-downgrade`). An unreadable or newer-than-implemented version imports under the newest
+   rules instead of failing.
+2. **Blank texture paths.** `relative_path: ""` — what Blockbench writes beside an embedded base64
+   `source` — is the absence of a path, not an invalid one.
+3. **Windows separators.** ZIP entries authored with `\` are normalized in both the local-entry loop
+   and the central directory, matching the runtime's script-key normalization.
+4. **Texture extensions and unknown companions.** `.jpg/.jpeg/.webp/.gif` are accepted; an
+   unrecognised entry is skipped with a diagnostic instead of failing the archive.
+5. **Model-level isolation.** One unreadable `.bbmodel` is skipped as `model-skipped` while its
+   siblings import. A batch whose models all fail, and every request-level limit, still fails whole.
+6. **Downgradable element shapes.** `mesh`/plugin element types become transform-only bones, non-unit
+   node `scale` reaches the bind pose, `rescale` cubes keep their authored box and UVs, and elements
+   the outliner never placed attach to the root bone.
+7. **Tolerant field reading.** A scalar `rotation` (`[0,0,v]`), null or object texture paths, null
+   dimensions and non-numeric face `tint`/`rotation` degrade with a diagnostic rather than throwing.
+8. **`groups[]` for every version.** A thin outliner recovers group name, origin and rotation from
+   `groups[]` on 4.9/4.10 as well as 5.0.
+9. **`visibility` / `mirror_uv`** are verified end-to-end: hidden bits reach `BonePose`, mirrored box
+   UVs reach the generated faces and `Face.mirrored`.
+10. **New public API** — `dev.spm.core.format.bbmodel.BbmodelAnimationLibrary`
+    (`compile(ModelDocument[, ScriptBudget])`, `names()`, `clip()`, `lengthSeconds()`, `loop()`,
+    `sample(name, seconds, rotations, translations, scales)`, sound/particle cues) and
+    `BbmodelDiagnostic` (stable degradation codes such as `version-downgrade`, `element-degraded`,
+    `orphan-attached`, `model-skipped`). `BbmodelJsonImporter` gains overloads that collect them.
 
 ---
 

@@ -1,4 +1,7 @@
 dependencies {
     api project(':api')
+    // BbmodelAnimationLibrary evaluates Molang keyframes, so this module exposes the scene budget
+    // and program types a Host already owns for every other animation source.
+    api project(':scene')
     implementation project(':format-common')
 }

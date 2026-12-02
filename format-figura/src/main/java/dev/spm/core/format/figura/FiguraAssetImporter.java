@@ -2,6 +2,7 @@ package dev.spm.core.format.figura;
 
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
+import dev.spm.core.format.bbmodel.BbmodelDiagnostic;
 import dev.spm.core.format.bbmodel.BbmodelJsonImporter;
 import dev.spm.core.format.common.BoundedJson;
 import java.io.*;
@@ -10,8 +11,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.ZipInputStream;
 
-/** Independent Figura avatar archive/NBT importer (models, animations, embedded textures, .lua scripts, .ogg audio). */
+/**
+ * Independent Figura avatar archive/NBT importer (models, animations, embedded textures, .lua scripts, .ogg audio).
+ *
+ * <p>An avatar is a container of independently authored parts, so the importer isolates a broken
+ * {@code .bbmodel} from its siblings: that model is skipped with a {@code model-skipped} diagnostic
+ * and the rest of the archive still imports. A structural failure of the archive itself (truncated
+ * central directory, traversal, colliding paths, nested binary) still fails the whole package, and a
+ * failed package never publishes partial output. Budget, entry/expansion limits and cancellation are
+ * never isolated, because they describe the request rather than one model.
+ */
 public final class FiguraAssetImporter implements ModelFormatAdapter {
+    /** Upper bound on retained notes; an archive cannot grow diagnostics without bound. */
+    private static final int MAX_DIAGNOSTICS = 512;
+
     @Override public String formatId() { return "figura"; }
 
     @Override public boolean supports(FormatHint hint) {
@@ -38,6 +51,7 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
     @Override public ImportResult importModel(ImportRequest request) throws ModelImportException {
         var quota = new BoundedJson.Quota(request.policy(), request.budget(), request.cancellation());
         var partial = new ArrayList<ModelAsset>();
+        var diagnostics = new ArrayList<ImportDiagnostic>();
         Domain domain = null;
         List<ResourceBudget.Reservation> owned = null;
         try {
@@ -81,8 +95,10 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
                     if (++entries > request.policy().maxEntries()) {
                         throw new DecodeLimitException(ImportErrorCode.RESOURCE_LIMIT, "Figura ZIP entry limit");
                     }
-                    String name = entry.getName();
-                    if (entry.isDirectory()) name = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+                    // An entry authored on Windows keeps its separators; they are not part of the
+                    // logical name, and a raw backslash is not a legal resource key segment.
+                    String name = entry.getName().replace('\\', '/');
+                    if (entry.isDirectory() && name.endsWith("/")) name = name.substring(0, name.length() - 1);
                     if (name.indexOf('%') >= 0) throw new IOException("Encoded Figura paths are not supported");
                     var key = new ResourceKey(name);
                     String folded = name.toLowerCase(Locale.ROOT);
@@ -100,20 +116,22 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
                     if (folded.endsWith(".zip") || folded.endsWith(".jar") || folded.endsWith(".class") || folded.endsWith(".exe")) {
                         throw new Unsupported("Nested archive or native binary is unsupported in Figura archive: " + name);
                     }
-                    if (!name.equals("avatar.json") && !name.equals("avatar.nbt")
-                            && !folded.endsWith(".bbmodel") && !folded.endsWith(".png")
-                            && !folded.endsWith(".lua") && !folded.endsWith(".ogg")
-                            && !folded.endsWith(".json") && !folded.endsWith(".txt")) {
-                        throw new Unsupported("Unsupported Figura asset: " + name);
-                    }
+                    boolean supported = supportedAsset(name, folded);
                     byte[] content = read(in, request.policy().maxExpandedBytes(), ImportErrorCode.EXPANDED_LIMIT, request, quota);
                     ZipInfo expected = centralNames.get(name);
                     if (expected == null || entry.getCrc() != expected.crc()
                             || entry.getSize() != expected.size() || entry.getMethod() != expected.method()) {
                         throw new IOException("Figura ZIP local and central metadata disagree");
                     }
-                    files.put(key, content);
                     in.closeEntry();
+                    if (!supported) {
+                        // One unrecognised companion file (a README, a PSD, an .ogg rename variant)
+                        // must not cost the whole avatar.
+                        note(diagnostics, ImportDiagnostic.Severity.WARNING, ImportErrorCode.UNSUPPORTED_FEATURE, key, -1,
+                                "skipped unsupported Figura asset: " + name);
+                        continue;
+                    }
+                    files.put(key, content);
                 }
             }
             if (!exactNames.equals(centralNames.keySet())) {
@@ -133,41 +151,38 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
 
             var keys = new ArrayList<String>();
             var embeddedResources = new LinkedHashMap<ResourceKey, byte[]>();
+            int skippedModels = 0;
             for (var entry : files.entrySet()) {
                 if (!entry.getKey().path().toLowerCase(Locale.ROOT).endsWith(".bbmodel")) continue;
-                var project = BoundedJson.read(entry.getValue(), quota);
-                var embeddedByIndex = new LinkedHashMap<Integer, ResourceKey>();
-                var textures = project.get("textures");
-                if (textures instanceof JsonArray list) {
-                    int idx = 0;
-                    for (var value : list.values()) {
-                        if (!(value instanceof JsonObject texture)) throw new IOException("Invalid texture descriptor");
-                        for (String field : List.of("path", "relative_path")) {
-                            if (texture.get(field) != null) {
-                                if (!(texture.get(field) instanceof JsonString path)) throw new IOException("Invalid texture path");
-                                var textureKey = new ResourceKey(path.value());
-                                if (path.value().contains("%") || !files.containsKey(textureKey)) {
-                                    throw new IOException("Figura external texture is outside the archive");
-                                }
-                            }
-                        }
-                        if (texture.get("source") != null && texture.get("relative_path") == null && texture.get("path") == null) {
-                            if (!(texture.get("source") instanceof JsonString src)) {
-                                throw new IOException("Invalid embedded texture source");
-                            }
-                            byte[] png = decodeDataImage(src.value(), quota);
-                            var embKey = new ResourceKey("embedded/" + entry.getKey().path().replace('/', '_') + "_" + idx + ".png");
-                            embeddedResources.put(embKey, png);
-                            embeddedByIndex.put(idx, embKey);
-                        }
-                        idx++;
+                ModelAsset asset = null;
+                try {
+                    var project = BoundedJson.read(entry.getValue(), quota);
+                    var embeddedByIndex = new LinkedHashMap<Integer, ResourceKey>();
+                    var embeddedHere = new LinkedHashMap<ResourceKey, byte[]>();
+                    collectEmbedded(project, entry.getKey(), files, embeddedByIndex, embeddedHere, diagnostics, quota);
+                    var bbDiagnostics = new ArrayList<BbmodelDiagnostic>();
+                    asset = BbmodelJsonImporter.importAsset(entry.getValue(), request.policy(), request.budget(),
+                            request.cancellation(), BbmodelJsonImporter.RotationOrder.ZYX, bbDiagnostics);
+                    for (BbmodelDiagnostic bb : bbDiagnostics) {
+                        note(diagnostics, bb.severity(), codeFor(bb.code()), entry.getKey(), -1,
+                                "model " + entry.getKey().path() + ": " + bb.code() + " - " + bb.message());
                     }
+                    ModelDocument doc = attachEmbeddedAndAvatarMeta(asset.document(), avatarMeta, embeddedByIndex);
+                    partial.add(new ModelAsset(doc, asset.skinningRig().orElse(null), asset.defaultSkinState(),
+                            List.of(), asset::close));
+                    asset = null;
+                    keys.add(entry.getKey().path());
+                    embeddedResources.putAll(embeddedHere);
+                } catch (Exception failure) {
+                    if (asset != null) closeQuietly(asset);
+                    if (fatal(failure)) throw new FatalDecode(failure);
+                    skippedModels++;
+                    note(diagnostics, ImportDiagnostic.Severity.WARNING, ImportErrorCode.MALFORMED_INPUT, entry.getKey(), -1,
+                            "model-skipped: " + entry.getKey().path() + ": " + failure.getMessage());
+                } catch (Error fatalError) {
+                    if (asset != null) closeQuietly(asset);
+                    throw fatalError;
                 }
-                var asset = BbmodelJsonImporter.importAsset(entry.getValue(), request.policy(), request.budget(), request.cancellation());
-                ModelDocument doc = attachEmbeddedAndAvatarMeta(asset.document(), avatarMeta, embeddedByIndex);
-                partial.add(new ModelAsset(doc, asset.skinningRig().orElse(null), asset.defaultSkinState(),
-                        List.of(), asset::close));
-                keys.add(entry.getKey().path());
             }
             files.putAll(embeddedResources);
 
@@ -186,7 +201,8 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
                 }
             }
             if (partial.isEmpty() && !hasLuaScript(files)) {
-                throw new IOException("Figura ZIP has no supported model or script");
+                throw new IOException("Figura ZIP has no supported model or script"
+                        + (skippedModels == 0 ? "" : " (" + skippedModels + " model(s) skipped, see diagnostics)"));
             }
             if (partial.isEmpty()) {
                 // Script-only Figura avatar with no geometry cubes: synthesize an empty root document.
@@ -213,22 +229,115 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
                             try { inner.close(); } finally { retained.release(); }
                         })));
             }
-            return new ImportResult(models, List.of(), ResourceCatalog.of(files.keySet(), retained::open),
+            return new ImportResult(models, List.copyOf(diagnostics), ResourceCatalog.of(files.keySet(), retained::open),
                     retained::closeRoot);
         } catch (Exception | Error failure) {
             partial.forEach(ModelAsset::close);
             if (domain != null) domain.abort();
             else if (owned != null) owned.forEach(ResourceBudget.Reservation::close);
             else quota.close();
-            if (failure instanceof Error fatal) throw fatal;
-            ImportErrorCode code = failure instanceof java.util.concurrent.CancellationException ? ImportErrorCode.CANCELLED
-                    : failure instanceof DecodeLimitException limit ? limit.code()
-                    : failure instanceof SourceFailure ? ImportErrorCode.SOURCE_IO
-                    : failure instanceof Unsupported ? ImportErrorCode.UNSUPPORTED_FEATURE
-                    : budgetFailure(failure) ? ImportErrorCode.BUDGET_EXCEEDED : ImportErrorCode.MALFORMED_INPUT;
+            if (failure instanceof Error error) throw error;
+            Throwable root = failure instanceof FatalDecode wrapped ? wrapped.getCause() : failure;
+            ImportErrorCode code = root instanceof java.util.concurrent.CancellationException ? ImportErrorCode.CANCELLED
+                    : root instanceof DecodeLimitException limit ? limit.code()
+                    : root instanceof SourceFailure ? ImportErrorCode.SOURCE_IO
+                    : root instanceof Unsupported ? ImportErrorCode.UNSUPPORTED_FEATURE
+                    : budgetFailure(root) ? ImportErrorCode.BUDGET_EXCEEDED : ImportErrorCode.MALFORMED_INPUT;
             throw new ModelImportException(new ImportDiagnostic(
-                    ImportDiagnostic.Severity.ERROR, code, request.source().entry(), -1, String.valueOf(failure.getMessage())),
-                    failure);
+                    ImportDiagnostic.Severity.ERROR, code, request.source().entry(), -1, String.valueOf(root.getMessage())),
+                    root);
+        }
+    }
+
+    /**
+     * Resolves every texture descriptor of one project against the archive.
+     *
+     * <p>A blank {@code relative_path} or {@code path} is what Blockbench writes for an embedded
+     * texture, so it means "no path" and the {@code source} base64 payload is used instead. A field
+     * that is neither absent nor a string is ignored rather than failing the model, because an
+     * exporter that writes an object there still wrote a usable project.
+     */
+    private static void collectEmbedded(JsonObject project, ResourceKey modelKey, Map<ResourceKey, byte[]> files,
+                                        Map<Integer, ResourceKey> embeddedByIndex, Map<ResourceKey, byte[]> embedded,
+                                        List<ImportDiagnostic> diagnostics, BoundedJson.Quota quota) throws IOException {
+        if (!(project.get("textures") instanceof JsonArray list)) return;
+        int index = 0;
+        for (var value : list.values()) {
+            int textureIndex = index++;
+            if (!(value instanceof JsonObject texture)) {
+                note(diagnostics, ImportDiagnostic.Severity.WARNING, ImportErrorCode.MALFORMED_INPUT, modelKey, -1,
+                        "model " + modelKey.path() + ": texture descriptor " + textureIndex + " is not an object");
+                continue;
+            }
+            boolean external = false;
+            for (String field : List.of("path", "relative_path")) {
+                JsonValue raw = texture.get(field);
+                if (raw == null || raw == JsonNull.INSTANCE) continue;
+                if (!(raw instanceof JsonString path)) {
+                    note(diagnostics, ImportDiagnostic.Severity.WARNING, ImportErrorCode.MALFORMED_INPUT, modelKey, -1,
+                            "model " + modelKey.path() + ": texture " + textureIndex + " field '" + field
+                                    + "' is not a string; treated as absent");
+                    continue;
+                }
+                if (path.value().isBlank()) continue;
+                external = true;
+                if (path.value().contains("%")) throw new IOException("Figura external texture is outside the archive");
+                var textureKey = new ResourceKey(path.value());
+                if (!files.containsKey(textureKey)) throw new IOException("Figura external texture is outside the archive");
+            }
+            if (external) continue;
+            JsonValue source = texture.get("source");
+            if (source == null || source == JsonNull.INSTANCE) continue;
+            if (!(source instanceof JsonString embeddedSource)) {
+                note(diagnostics, ImportDiagnostic.Severity.WARNING, ImportErrorCode.MALFORMED_INPUT, modelKey, -1,
+                        "model " + modelKey.path() + ": texture " + textureIndex + " has a non-string 'source'; ignored");
+                continue;
+            }
+            byte[] png;
+            try {
+                png = decodeDataImage(embeddedSource.value(), quota);
+            } catch (DecodeLimitException limit) {
+                throw limit;
+            } catch (IOException unusable) {
+                note(diagnostics, ImportDiagnostic.Severity.WARNING, ImportErrorCode.UNSUPPORTED_FEATURE, modelKey, -1,
+                        "model " + modelKey.path() + ": texture " + textureIndex + " source is not a base64 image; ignored");
+                continue;
+            }
+            var embKey = new ResourceKey("embedded/" + modelKey.path().replace('/', '_') + "_" + textureIndex + ".png");
+            embedded.put(embKey, png);
+            embeddedByIndex.put(textureIndex, embKey);
+        }
+    }
+
+    /** True when the failure describes the request rather than one model, so it must abort the package. */
+    private static boolean fatal(Throwable failure) {
+        return failure instanceof java.util.concurrent.CancellationException
+                || failure instanceof DecodeLimitException
+                || budgetFailure(failure);
+    }
+
+    private static ImportErrorCode codeFor(String code) {
+        return switch (code) {
+            case BbmodelDiagnostic.VERSION_DOWNGRADE, BbmodelDiagnostic.ELEMENT_DEGRADED,
+                 BbmodelDiagnostic.CUBE_RESCALE_IGNORED, BbmodelDiagnostic.UV_ROTATION_IGNORED,
+                 BbmodelDiagnostic.TEXTURE_REFERENCE_DEGRADED -> ImportErrorCode.UNSUPPORTED_FEATURE;
+            default -> ImportErrorCode.MALFORMED_INPUT;
+        };
+    }
+
+    private static void note(List<ImportDiagnostic> diagnostics, ImportDiagnostic.Severity severity,
+                             ImportErrorCode code, ResourceKey resource, long offset, String message) {
+        if (diagnostics.size() >= MAX_DIAGNOSTICS) return;
+        String bounded = message == null || message.isBlank() ? "unspecified import note" : message;
+        diagnostics.add(new ImportDiagnostic(severity, code, resource, offset,
+                bounded.length() > 2048 ? bounded.substring(0, 2048) : bounded));
+    }
+
+    private static void closeQuietly(ModelAsset asset) {
+        try {
+            asset.close();
+        } catch (RuntimeException | Error ignored) {
+            // The model is already being skipped; its release must not mask the original failure.
         }
     }
 
@@ -276,6 +385,15 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
         return false;
     }
 
+    /** Archive constituents that carry meaning for an avatar; everything else is skipped with a note. */
+    private static boolean supportedAsset(String name, String folded) {
+        if (name.equals("avatar.json") || name.equals("avatar.nbt")) return true;
+        return folded.endsWith(".bbmodel") || folded.endsWith(".png") || folded.endsWith(".lua")
+                || folded.endsWith(".ogg") || folded.endsWith(".jpg") || folded.endsWith(".jpeg")
+                || folded.endsWith(".webp") || folded.endsWith(".gif") || folded.endsWith(".json")
+                || folded.endsWith(".txt");
+    }
+
     private static boolean isStandaloneNbt(byte[] bytes) {
         if (bytes.length < 2) return false;
         return ((bytes[0] & 0xFF) == 0x1F && (bytes[1] & 0xFF) == 0x8B)
@@ -317,6 +435,9 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
                 throw new IOException("Invalid/encrypted Figura ZIP directory entry");
             }
             String name = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, p + 46, length)).toString();
+            // Same normalization the local-entry loop applies, so a Windows-authored archive matches
+            // its own central directory instead of failing the whole avatar.
+            name = name.replace('\\', '/');
             if (name.endsWith("/")) name = name.substring(0, name.length() - 1);
             if (name.contains("%")) throw new IOException("Encoded Figura paths are not supported");
             name = new ResourceKey(name).path();
@@ -365,6 +486,12 @@ public final class FiguraAssetImporter implements ModelFormatAdapter {
     private static final class SourceFailure extends IOException {
         private static final long serialVersionUID = 1L;
         SourceFailure(IOException cause) { super("Figura source could not be read", cause); }
+    }
+
+    /** Carries a request-level failure out of the per-model isolation, keeping its own type as the cause. */
+    private static final class FatalDecode extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        FatalDecode(Throwable cause) { super(cause); }
     }
 
     private static final class Domain {
