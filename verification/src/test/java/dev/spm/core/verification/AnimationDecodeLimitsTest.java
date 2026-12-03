@@ -25,6 +25,7 @@ class AnimationDecodeLimitsTest {
         assertEquals(new AnimationDecodeLimits(65_536,8192,65_536,128,128),AnimationDecodeLimits.genericDefaults());
         assertEquals(new AnimationDecodeLimits(131_072,8192,131_072,4096,128),AnimationDecodeLimits.historicalYsm());
         assertEquals(new AnimationDecodeLimits(1_048_576,32_768,131_072,4096,128,33_554_432),AnimationDecodeLimits.localYsm());
+        assertEquals(new AnimationDecodeLimits(1_048_576,131_072,2_097_152,65_536,128,134_217_728),AnimationDecodeLimits.localTrusted());
         assertEquals(new AnimationDecodeLimits(65_536,16_384,65_536,128,32),AnimationDecodeLimits.peer());
         assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(0,1,1,1,1));
         assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,0,1,1,1));
@@ -32,11 +33,11 @@ class AnimationDecodeLimitsTest {
         assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,1,0,1));
         assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,1,1,129));
         assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1_048_577,1,1,1,1));
-        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,32_769,1,1,1));
-        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,131_073,1,1));
-        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,1,4097,1));
+        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,131_073,1,1,1));
+        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,2_097_153,1,1));
+        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,1,65_537,1));
         assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,1,1,1,0));
-        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,1,1,1,33_554_433));
+        assertThrows(IllegalArgumentException.class,()->new AnimationDecodeLimits(1,1,1,1,1,134_217_729));
     }
 
     @Test void explicitKeyLimitsAreIndependentOfTheFormatAndDefaultStaysBounded() {
@@ -116,4 +117,31 @@ class AnimationDecodeLimitsTest {
         assertFalse(RealCorpusSkinningTest.authoredInvalid(new MolangException(MolangException.Reason.UNKNOWN_FUNCTION,"Host snapshot has no call: query.position")));
         assertFalse(RealCorpusSkinningTest.authoredInvalid(new MolangException(MolangException.Reason.CAPACITY,"At most 1048576 keys")));
     }
+
+    @Test void localTrustedAcceptsTheMeasuredPhysicsExpressionSize() {
+        // 360 001 characters, one token: matches the measured single-expression size of the five
+        // physics clips in a real 2026 YSM ship model (340-362 KB each, 104 bone channels).
+        var measured = model("ysm-raw-v3", new JsonString("1" + " ".repeat(360_000)));
+        assertEquals(MolangException.Reason.CAPACITY, assertThrows(MolangException.class,
+                () -> PoseAnimationLibrary.fromModel(measured, budget(), AnimationDecodeLimits.localYsm())).reason());
+        assertEquals(MolangException.Reason.CAPACITY, assertThrows(MolangException.class,
+                () -> PoseAnimationLibrary.fromModel(measured, budget(), AnimationDecodeLimits.peer())).reason());
+        assertEquals(Set.of("a"),
+                PoseAnimationLibrary.fromModel(measured, budget(), AnimationDecodeLimits.localTrusted()).names());
+    }
+
+    @Test void localTrustedAcceptsTheMeasuredPhysicsTokenCount() {
+        // The same five clips need 38 669-42 104 tokens for one authored script (measured), which the
+        // 32 768 token ceiling rejected even after the character allowance was raised.
+        var measured = model("ysm-raw-v3", new JsonString("v.x=1;".repeat(10_000)));
+        var localFailure = assertThrows(MolangException.class,
+                () -> PoseAnimationLibrary.fromModel(measured, budget(), AnimationDecodeLimits.localYsm()));
+        assertTrue(localFailure.getMessage().contains("Token count exceeds"),
+                "localYsm must reject on the token ceiling, got: " + localFailure.getMessage());
+        assertEquals(Set.of("a"),
+                PoseAnimationLibrary.fromModel(measured, budget(), AnimationDecodeLimits.localTrusted()).names());
+    }
 }
+
+
+

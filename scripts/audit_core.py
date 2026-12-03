@@ -13,11 +13,53 @@ FORBIDDEN = ('com/ysm/parser', 'com.ysm.parser', 'com/elfmcys/yesstevemodel',
              'com.elfmcys.yesstevemodel', 'ysm-core.dll', 'libysm-core.so', 'libysm-core.dylib')
 FOREIGN_API = re.compile(r'^import\s+(?!java\.|dev\.spm\.core\.api\.)[^;]+;', re.MULTILINE)
 
+# Host-neutral modules: the M0 contract is that api/scene/runtime stay loadable without a game runtime.
+COUPLING_MODULES = ('api', 'scene', 'runtime')
+FORBIDDEN_COUPLING = ('net.minecraft.', 'org.joml.', 'com.micaftic.')
+COUPLING_IMPORT_ROOTS = ('dev.spm.core.', 'java.', 'javax.', 'io.airlift.', 'com.google.gson.')
+COUPLING_BYTECODE = tuple(f'{p.replace(".", "/")}' for p in FORBIDDEN_COUPLING) + FORBIDDEN_COUPLING
+IMPORT_LINE = re.compile(r'^\s*import\s+(?:static\s+)?([\w.$]+)\s*;')
+
+
+def coupling_errors(root: Path, limit: int = 50) -> list[str]:
+    """Report Minecraft/JOML/legacy references and unregistered imports in the host-neutral modules.
+
+    Mirrors `dev.spm.core.verification.ZeroCouplingGateTest` so the Python audit and the JUnit gate
+    cannot drift apart. Each entry is `prefix -> path:line`, capped at `limit` with a trailing count.
+    """
+    found: list[str] = []
+    for module in COUPLING_MODULES:
+        source_root = root / module / 'src/main/java'
+        if not source_root.is_dir():
+            continue
+        for path in sorted(source_root.rglob('*.java')):
+            rel = path.relative_to(root).as_posix()
+            text = path.read_text(encoding='utf-8-sig')
+            for lineno, line in enumerate(text.splitlines(), 1):
+                stripped = line.strip()
+                if stripped.startswith(('//', '*', '/*')):
+                    continue
+                for prefix in FORBIDDEN_COUPLING:
+                    if prefix in line:
+                        found.append(f'{prefix} -> {rel}:{lineno}')
+                match = IMPORT_LINE.match(line)
+                if not match:
+                    continue
+                target = match.group(1)
+                if target.startswith(FORBIDDEN_COUPLING) or target.startswith(COUPLING_IMPORT_ROOTS):
+                    continue
+                found.append(f'{target} -> {rel}:{lineno} (unregistered import)')
+    if len(found) <= limit:
+        return found
+    return found[:limit] + [f'... {len(found) - limit} more coupling violations']
+
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 def audit(root: Path, require_jars: bool = False) -> dict:
     errors, sources, artifacts = [], [], []
+    errors.extend(coupling_errors(root))
     for path in sorted(root.rglob('*')):
         if not path.is_file() or any(part in IGNORED for part in path.relative_to(root).parts):
             continue
@@ -70,6 +112,10 @@ def audit(root: Path, require_jars: bool = False) -> dict:
                     for symbol in FORBIDDEN:
                         if symbol.encode() in data:
                             errors.append(f'{rel}/{name}: forbidden old-runtime constant {symbol}')
+                    if path.parent.parent.parent.name in COUPLING_MODULES:
+                        for symbol in COUPLING_BYTECODE:
+                            if symbol.encode() in data:
+                                errors.append(f'{rel}/{name}: coupling constant {symbol}')
             artifacts.append({'path': rel, 'sha256': digest(path.read_bytes()), 'entries': len(names)})
         except zipfile.BadZipFile:
             errors.append(f'{rel}: corrupt jar')
