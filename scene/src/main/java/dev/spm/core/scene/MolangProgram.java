@@ -103,10 +103,16 @@ public final class MolangProgram {
             case "sin" -> Math.sin(Math.toRadians(a[0]));
             case "cos" -> Math.cos(Math.toRadians(a[0]));
             case "tan" -> Math.tan(Math.toRadians(a[0]));
-            case "asin" -> Math.toDegrees(Math.asin(a[0]));
-            case "acos" -> Math.toDegrees(Math.acos(a[0]));
-            case "atan" -> Math.toDegrees(Math.atan(a[0]));
-            case "atan2" -> Math.toDegrees(Math.atan2(a[0], a[1]));
+            // Inverse trigonometry returns RADIANS, matching the reference runtime:
+            // `AdditionalMathBuiltins.acos/asin/atan/atan2` return `Math.acos(...)` etc. unmodified,
+            // while only `sin`/`cos` are declared `*_DEGREES` (`MathDeclarations`). Converting here as
+            // well scaled every result by 180/pi (57.2958x): an authored
+            // `80*math.acos(cos)/math.pi` then produced ~1.2e3 instead of ~21, which drove
+            // hand-written spring integrators far outside their designed range.
+            case "asin" -> Math.asin(a[0]);
+            case "acos" -> Math.acos(a[0]);
+            case "atan" -> Math.atan(a[0]);
+            case "atan2" -> Math.atan2(a[0], a[1]);
             case "ceil" -> Math.ceil(a[0]);
             case "floor" -> Math.floor(a[0]);
             case "round" -> Math.floor(a[0] + 0.5);
