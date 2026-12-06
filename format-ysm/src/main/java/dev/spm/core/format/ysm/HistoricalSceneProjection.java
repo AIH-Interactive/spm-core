@@ -249,19 +249,16 @@ final class HistoricalSceneProjection {
             var timeline=new LinkedHashMap<String,JsonValue>();for(var entry:instructions.entrySet())timeline.put(entry.getKey(),array(entry.getValue()));
             result.put("timeline",object(timeline));
         }
-        var sounds=new LinkedHashMap<String,List<JsonValue>>();HistoricalValue soundValue=source.fields().get("sounds");
+        var sounds=new LinkedHashMap<String,JsonValue>();HistoricalValue soundValue=source.fields().get("sounds");
         if(soundValue!=null)for(HistoricalValue value:sequence(soundValue)) {
             token.check();Struct event=struct(value);String time=timestamp(event.field("tick"),path+"/sound");
-            sounds.computeIfAbsent(time,unused->new ArrayList<>()).add(text(string(event.field("data"))));
+            // The original v3 dumper writes one sound per timestamp into a JSON object, so a later
+            // sound at the same tick replaces the earlier one. Keeping the last one reproduces that
+            // exactly; retaining an array here made the executable decoder reject the whole clip.
+            if(sounds.put(time,text(string(event.field("data"))))!=null)
+                limitation(path+"/sound_effects/"+time+": simultaneous sounds collapsed to the last authored one, matching the v3 dumper");
         }
-        if(!sounds.isEmpty()) {
-            var timeline=new LinkedHashMap<String,JsonValue>();
-            for(var entry:sounds.entrySet()) {
-                if(entry.getValue().size()>1)limitation(path+"/sound_effects/"+entry.getKey()+": simultaneous sounds retained as array; current typed runtime supports one sound per timestamp");
-                timeline.put(entry.getKey(),entry.getValue().size()==1?entry.getValue().get(0):array(entry.getValue()));
-            }
-            result.put("sound_effects",object(timeline));
-        }
+        if(!sounds.isEmpty()) result.put("sound_effects",object(sounds));
         return object(result);
     }
     /**
@@ -315,7 +312,10 @@ final class HistoricalSceneProjection {
             if(!Float.isFinite(tick.value())||tick.value()<0)return null;
             long easing=unsigned(frame.field("easing"));
             byte mode;
-            if(easing==0||easing==1)mode=JsonTimeline.LINEAR;
+            // YSM v3 LerpMode is 0 linear, 1 step, 2 catmullrom (YSMParserV3:196-200, :1732-1737).
+            // Folding step into linear smoothed every authored hold, so the two codes stay distinct.
+            if(easing==0)mode=JsonTimeline.LINEAR;
+            else if(easing==1)mode=JsonTimeline.STEP;
             else if(easing==2)mode=JsonTimeline.CATMULL_ROM;
             else return null;
             if(!components(sequence(frame.field("pre")),pre,3*index))return null;
@@ -387,7 +387,7 @@ final class HistoricalSceneProjection {
         var duplicateTimes=new HashSet<String>();
         for(HistoricalValue value:frames) {
             token.check();Struct frame=struct(value);String time=timestamp(frame.field("tick"),path);long easing=unsigned(frame.field("easing"));
-            String mode=switch((int)easing){case 0,1->"linear";case 2->"catmullrom";default->{limitation(path+": unknown easing enum "+easing);yield "historical_easing_"+easing;}};
+            String mode=switch((int)easing){case 0->"linear";case 1->"step";case 2->"catmullrom";default->{limitation(path+": unknown easing enum "+easing);yield "historical_easing_"+easing;}};
             var entry=new LinkedHashMap<String,JsonValue>();entry.put("pre",vector(frame.field("pre"),path));
             HistoricalValue post=unwrap(frame.field("post"));if(post!=null)entry.put("post",vector(post,path));
             entry.put("lerp_mode",text(mode));
@@ -427,8 +427,15 @@ final class HistoricalSceneProjection {
                 token.check();String stateName=string(state.key());String path="controller-set["+sourceKey+"]/"+name+"/"+stateName;
                 if(states.putIfAbsent(stateName,state(struct(state.value()),path))!=null)throw new IOException("Duplicate historical controller state");
             }
-            if(result.putIfAbsent(name,object(Map.of("initial_state",text(string(value.field("initial"))),"states",object(states))))!=null)throw new IOException("Duplicate historical controller name");
+            if(result.putIfAbsent(name,controller(value,string(value.field("initial")),states))!=null)throw new IOException("Duplicate historical controller name");
         }
+        return object(result);
+    }
+    /** One controller; the initial state is omitted when the author left it empty, as in v3 (YSMParserV3:1976). */
+    private JsonObject controller(Struct value,String initial,Map<String,JsonValue> states)throws IOException {
+        var result=new LinkedHashMap<String,JsonValue>();
+        if(!initial.isBlank())result.put("initial_state",text(initial));
+        result.put("states",object(states));
         return object(result);
     }
     private JsonObject state(Struct source,String path)throws IOException {
@@ -449,7 +456,7 @@ final class HistoricalSceneProjection {
             for(Entry point:declaredPoints.entries()) {
                 Float32 position=floating(point.value());points.put(floatKey(point.key(),path+"/blend_point"),number(position.value(),position,path));
             }
-            result.put("blend_transition",object(points));limitation(path+": segmented blend curve retained; typed controller supports only numeric linear blend_transition");
+            result.put("blend_transitions",object(points));
         }
         if(source.field("blend_via_shortest_path") instanceof Bool shortest && shortest.value()) {
             result.put("blend_via_shortest_path",bool(true));

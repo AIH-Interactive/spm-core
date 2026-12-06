@@ -399,7 +399,7 @@ public final class YsmHistoricalCodec {
                         .add("rotation", () -> list(this::keyframe)).add("position", () -> list(this::keyframe))
                         .add("scale", () -> list(this::keyframe)))))
                         .add("instructions", () -> list(() -> struct(i -> i.add("data", this::strings).add("tick", this::number))));
-                if (version >= 11) r.add("sounds", () -> list(() -> struct(s -> s.add("data", this::text).add("tick", this::number))));
+                if (version >= 10) r.add("sounds", () -> list(() -> struct(s -> s.add("data", this::text).add("tick", this::number))));
             });
         }
         Struct animations() throws IOException { return struct(r -> r.add("animations", () -> list(this::animation))); }
@@ -408,13 +408,14 @@ public final class YsmHistoricalCodec {
                 Read named = () -> struct(a -> a.add("name", this::text).add("condition", this::text));
                 r.add("animations", () -> list(named)).add("transitions", () -> list(named))
                         .add("entry", this::strings).add("exit", this::strings);
-                if (version < 15) r.add("length", this::number);
-                else {
-                    Presence length = optional(this::number); r.fields.put("length", length);
-                    if (!length.present()) r.add("points", () -> map(this::number, this::number));
-                }
+                // YSM v3 reads the single blend flag for every version (YSMParserV3:2060): non-zero
+                // selects one float, zero selects a point curve. The flag is not version-gated, so an
+                // older model must not be decoded as a bare float here.
+                Presence length = optional(this::number); r.fields.put("length", length);
+                if (!length.present()) r.add("points", () -> map(this::number, this::number));
                 r.add("blend_via_shortest_path", this::bool);
-                if (version >= 28) r.add("sounds", this::strings);
+                // YSMParserV3:2088 gates the state sound list on format > 26.
+                if (version >= 27) r.add("sounds", this::strings);
             });
         }
         Struct controllers() throws IOException {

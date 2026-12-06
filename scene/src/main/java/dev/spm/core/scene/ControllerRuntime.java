@@ -18,7 +18,14 @@ final class ControllerRuntime<P> {
         default Execution<P> copy() { return this; }
         default void begin(List<WeightedClip> clips,MolangContext context) { }
         default void beforeExit(List<WeightedClip> clips,double elapsed,long step,MolangContext context,List<EffectTimeline.Pending> effects) { }
-        default double blendSeconds(String source,String target,double legacy) { return legacy; }
+        /**
+         * Selects the state whose authored blend declaration governs a transition: the entering
+         * state by default (YSM sets the beginning transition from the new state), or the leaving
+         * state when {@code blend_via_shortest_path} asks for the outgoing duration.
+         */
+        default ControllerDefinition.State blendDeclaration(String source,String target,ControllerDefinition.State sourceState,ControllerDefinition.State targetState) {
+            return targetState;
+        }
         default boolean finished(WeightedClip animation,double elapsed) { return !animation.clip.looping() && elapsed>=animation.clip.durationSeconds(); }
         default void emit(WeightedClip animation,double start,double end,boolean initial,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
             if (animation.weight>0) EffectTimeline.append(animation.clip,start,end,initial,step,effects,context.budget());
@@ -34,7 +41,7 @@ final class ControllerRuntime<P> {
     private List<WeightedClip> active = List.of();
     private P pose;
     private P blendFrom;
-    private double blendSeconds;
+    private ControllerDefinition.State blendDeclaration;
     private double blendProgress = 1;
 
     ControllerRuntime(ControllerDefinition definition,Execution<P> execution) {
@@ -49,7 +56,7 @@ final class ControllerRuntime<P> {
         active = other.active;
         pose = other.pose;
         blendFrom = other.blendFrom;
-        blendSeconds = other.blendSeconds;
+        blendDeclaration = other.blendDeclaration;
         blendProgress = other.blendProgress;
     }
     ControllerRuntime<P> copy() { return new ControllerRuntime<>(this); }
@@ -108,7 +115,7 @@ final class ControllerRuntime<P> {
             }
             execution.beforeExit(active,timeAt(step),step,sourceContext,effects);
             run(source.onExit(), sourceContext);
-            blendSeconds = execution.blendSeconds(state,selected.target(),target.blendSeconds());
+            blendDeclaration = execution.blendDeclaration(state,selected.target(),source,target);
             state = selected.target();
             enteredStep = step;
             blendFrom = pose;
@@ -162,9 +169,16 @@ final class ControllerRuntime<P> {
     }
     private void sample(long step,MolangContext context,MolangContext sampleContext) {
         P target=execution.sample(active,timeAt(step),sampleContext);
-        blendProgress=blendSeconds==0?1:Math.min(1,timeAt(step)/blendSeconds);
+        // The curve describes the outgoing weight over elapsed transition seconds, so the entering
+        // weight comes from the declaration rather than from a linear elapsed/duration ramp.
+        double elapsed=timeAt(step);
+        blendProgress=blendDeclaration==null?1:blendDeclaration.blendTargetWeight(elapsed);
         pose=blendProgress==1?target:execution.blend(blendFrom,target,blendProgress,context.budget());
-        if (blendProgress==1) blendFrom=execution.empty();
+        // A curve may reach the entering state fully before its own last point, so the transition is
+        // retired by elapsed duration, never by a momentary weight of one.
+        if (blendDeclaration!=null && elapsed>=blendDeclaration.blendDurationSeconds()) {
+            blendFrom=execution.empty(); blendDeclaration=null;
+        }
     }
     static Execution<Map<String,Double>> scalarExecution() { return new ScalarExecution(); }
     private static final class ScalarExecution implements Execution<Map<String,Double>> {

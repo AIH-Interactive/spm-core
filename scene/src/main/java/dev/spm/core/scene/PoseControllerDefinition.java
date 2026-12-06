@@ -12,6 +12,9 @@ import java.util.Set;
  * Bounded executable animation_controllers graph; unknown runtime fields fail explicitly.
  * An explicit blend_via_shortest_path selects outgoing state duration and Euler-axis blending;
  * without that field, Core retains its incoming duration and quaternion interpolation behavior.
+ * A state's blend declaration is either the scalar {@code blend_transition} (seconds) or the
+ * {@code blend_transitions} point curve ({@code time_seconds -> outgoing_weight}); a curve of two or
+ * more points governs the transition, matching YSM's segmented beginning transition.
  */
 public final class PoseControllerDefinition {
     final ControllerDefinition graph;
@@ -42,7 +45,7 @@ public final class PoseControllerDefinition {
         for(var declaration:declarations.values().entrySet()) {
             budget.step(); validName(declaration.getKey());
             JsonObject state=object(declaration.getValue());
-            fields(state,Set.of("animations","transitions","on_entry","on_exit","blend_transition","sound_effects","blend_via_shortest_path"));
+            fields(state,Set.of("animations","transitions","on_entry","on_exit","blend_transition","blend_transitions","sound_effects","blend_via_shortest_path"));
             JsonValue shortest=state.values().get("blend_via_shortest_path");
             if (shortest!=null) {
                 if (!(shortest instanceof JsonBoolean bool)) throw fail(MolangException.Reason.SYNTAX,"blend_via_shortest_path must be boolean");
@@ -90,8 +93,18 @@ public final class PoseControllerDefinition {
                 validName(sound); stateSounds.add(sound);
             }
             sounds.put(declaration.getKey(),List.copyOf(stateSounds));
-            double blend=state.values().containsKey("blend_transition")?numeric(state.values().get("blend_transition")):0;
-            states.put(declaration.getKey(),new ControllerDefinition.State(clips,transitions,decoder.scripts(state.values().get("on_entry")),decoder.scripts(state.values().get("on_exit")),blend));
+            double blend=0; List<ControllerDefinition.BlendPoint> curve=List.of();
+            JsonValue declaredCurve=state.values().get("blend_transitions");
+            JsonValue declaredScalar=state.values().get("blend_transition");
+            if(declaredCurve!=null) curve=curve(declaredCurve);
+            if(declaredScalar!=null) {
+                if(declaredScalar instanceof JsonNumber) blend=numeric(declaredScalar);
+                // Historical projection and hand-authored JSON both spell a point curve with the
+                // scalar field name; accept it there too, but never let it shadow blend_transitions.
+                else if(declaredScalar instanceof JsonObject && declaredCurve==null) curve=curve(declaredScalar);
+                else throw fail(MolangException.Reason.SYNTAX,"blend_transition must be a number of seconds or a time/weight object");
+            }
+            states.put(declaration.getKey(),new ControllerDefinition.State(clips,transitions,decoder.scripts(state.values().get("on_entry")),decoder.scripts(state.values().get("on_exit")),blend,curve));
         }
         budget.checkCancelled();
         return new PoseControllerDefinition(new ControllerDefinition(initial,descriptors,states),sounds,library,outgoingRotation);
@@ -131,8 +144,34 @@ public final class PoseControllerDefinition {
         if(!(value instanceof JsonString result)) throw fail(MolangException.Reason.SYNTAX,"Expected controller string"); return result.value();
     }
     private static double numeric(JsonValue value) {
-        if(!(value instanceof JsonNumber result)) throw fail(MolangException.Reason.UNSUPPORTED,"Only numeric linear blend_transition is supported");
+        if(!(value instanceof JsonNumber result)) throw fail(MolangException.Reason.SYNTAX,"blend_transition must be a number of seconds");
         return MolangContext.finite(result.value());
+    }
+    /**
+     * Parses a {@code blend_transitions} point curve: JSON object of {@code time_seconds -> weight}.
+     * Keys are the transition times in seconds that YSM multiplies by 20 for ticks, values are the
+     * outgoing state's weight. Values outside 0..1 and times outside 0..60 are clamped into the
+     * executable range rather than dropped, because a slightly out-of-range authored curve still
+     * describes a usable transition while a rejected one discards the whole controller.
+     */
+    private static List<ControllerDefinition.BlendPoint> curve(JsonValue value) {
+        if(value==null) return List.of();
+        if(!(value instanceof JsonObject object)) throw fail(MolangException.Reason.SYNTAX,"blend_transitions must be a time/weight object");
+        if(object.values().size()>64) throw fail(MolangException.Reason.CAPACITY,"At most 64 blend curve points");
+        var points=new java.util.TreeMap<Double,Double>();
+        for(var entry:object.values().entrySet()) {
+            double time;
+            try { time=Double.parseDouble(entry.getKey().trim()); }
+            catch(NumberFormatException error) { throw fail(MolangException.Reason.SYNTAX,"Blend curve key must be numeric seconds: "+entry.getKey()); }
+            if(!Double.isFinite(time)) throw fail(MolangException.Reason.SYNTAX,"Blend curve time must be finite");
+            if(!(entry.getValue() instanceof JsonNumber weight)) throw fail(MolangException.Reason.SYNTAX,"Blend curve weight must be numeric");
+            double clampedTime=Math.min(60,Math.max(0,time));
+            double clampedWeight=Math.min(1,Math.max(0,MolangContext.finite(weight.value())));
+            points.putIfAbsent(clampedTime,clampedWeight);
+        }
+        var result=new ArrayList<ControllerDefinition.BlendPoint>(points.size());
+        points.forEach((time,weight)->result.add(new ControllerDefinition.BlendPoint(time,weight)));
+        return List.copyOf(result);
     }
     private static void fields(JsonObject value,Set<String> allowed) {
         for(String key:value.values().keySet()) if(!allowed.contains(key)) throw fail(MolangException.Reason.UNSUPPORTED,"Unsupported executable controller field: "+key);

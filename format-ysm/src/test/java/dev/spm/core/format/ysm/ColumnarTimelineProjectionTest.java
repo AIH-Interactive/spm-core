@@ -60,7 +60,7 @@ class ColumnarTimelineProjectionTest {
     }
 
     @Test void linearNumericTrackBecomesColumnarWithExactlyItsKeys() throws Exception {
-        JsonObject metadata=project(numericKey(0,0),numericKey(20,1),numericKey(40,0));
+        JsonObject metadata=project(numericKey(0,0),numericKey(20,0),numericKey(40,0));
         var value=assertInstanceOf(JsonTimeline.class,track(metadata),"a numeric linear track must be columnar");
         assertEquals(3,value.keyCount());assertEquals(0,value.sparseCount(),"every key is the plain shorthand");
         assertEquals(0f,value.tick(0));assertEquals(20f,value.tick(1));assertEquals(40f,value.tick(2));
@@ -124,6 +124,18 @@ class ColumnarTimelineProjectionTest {
         assertFalse(limitations(metadata).isEmpty());
     }
 
+    @Test void stepKeysKeepTheirHoldInsteadOfBecomingLinear() throws Exception {
+        // YSM v3 LerpMode 1 is STEP; folding it into LINEAR smoothed every authored hold.
+        JsonObject metadata=project(numericKey(0,0),numericKey(20,1),numericKey(40,0));
+        var value=assertInstanceOf(JsonTimeline.class,track(metadata),"a stepped key stays columnar");
+        assertEquals(3,value.keyCount());assertEquals(1,value.sparseCount());
+        assertEquals(1,value.sparseKey(0));assertEquals(JsonTimeline.STEP,value.sparseMode(0));
+        var single=project(numericKey(20,1));
+        var entry=(JsonObject)((JsonObject)track(single)).values().get("1");
+        assertEquals("step",((JsonString)entry.values().get("lerp_mode")).value(),
+                "the object form must name the authored mode, not linear");
+    }
+
     @Test void unknownEasingEnumFallsBackToThePlaceholderMode() throws Exception {
         JsonObject metadata=project(numericKey(0,0),numericKey(20,99),numericKey(40,0));
         var track=(JsonObject)track(metadata);
@@ -140,7 +152,7 @@ class ColumnarTimelineProjectionTest {
     }
 
     @Test void singleKeyTrackStaysObjectFormBecauseTheNodeWouldCostMore() throws Exception {
-        JsonObject metadata=project(numericKey(20,1));
+        JsonObject metadata=project(numericKey(20,0));
         var track=(JsonObject)track(metadata);
         assertEquals(Set.of("1"),track.values().keySet(),"a single key keeps the timestamp map");
         assertInstanceOf(JsonVector3.class,track.values().get("1"),"and the key keeps its compact form");
@@ -160,7 +172,7 @@ class ColumnarTimelineProjectionTest {
         var frames=new ArrayList<HistoricalValue>();
         for(int index=0;index<keys;index++) {
             if(poison&&index==0)frames.add(key(0,0,seq(molang(1),expression("q.anim_time"),molang(0)),no()));
-            else frames.add(numericKey(index,index%2));
+            else frames.add(numericKey(index,0));
         }
         Struct clip=frame("name",str("a"),"length",f(1000),"loop",u(0),
                 "bones",seq(frame("name",str("root"),"position",new Sequence(List.copyOf(frames)),

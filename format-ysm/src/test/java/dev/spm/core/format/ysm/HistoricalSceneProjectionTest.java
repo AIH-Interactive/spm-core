@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class HistoricalSceneProjectionTest {
     @Test void duplicateCompactKeysKeepWholeVectorsInsteadOfFlatteningTheirComponents() throws Exception {
         var axes=seq(num(16),num(0),num(0));
-        var rawKey=s("tick",f(20),"easing",u(1),"pre",axes,"post",no());
+        var rawKey=s("tick",f(20),"easing",u(0),"pre",axes,"post",no());
         var fields=new LinkedHashMap<>(animation("duplicate").fields());
         fields.put("bones",seq(s("name",t("root"),"position",seq(rawKey,rawKey),"rotation",seq(),"scale",seq())));
         JsonObject metadata=project(file(new Struct(fields)),null);
@@ -23,7 +23,7 @@ class HistoricalSceneProjectionTest {
     }
     @Test void linearKeysWithEqualPrePostUseTheEquivalentCompactVectorForm() throws Exception {
         var axes=seq(num(16),num(0),num(0));
-        var rawKey=s("tick",f(20),"easing",u(1),"pre",axes,"post",yes(axes));
+        var rawKey=s("tick",f(20),"easing",u(0),"pre",axes,"post",yes(axes));
         var fields=new LinkedHashMap<>(animation("linear").fields());
         fields.put("bones",seq(s("name",t("root"),"position",seq(rawKey),"rotation",seq(),"scale",seq())));
         JsonObject metadata=project(file(new Struct(fields)),null);
@@ -154,7 +154,11 @@ class HistoricalSceneProjectionTest {
         JsonObject track=at(at(at(clip,"bones"),"root"),"position");
         assertEquals(2,((JsonArray)track.values().get("1")).values().size());
         assertTrue(track.values().containsKey("historical_tick_7fc00000"));
-        assertEquals(2,((JsonArray)at(clip,"sound_effects").values().get("0")).values().size());
+        // Two sounds at one tick: v3's own dumper keeps one per timestamp (the last wins), so the
+        // loss is recorded as a limitation instead of an array the executable decoder rejects.
+        assertEquals("two",text(at(clip,"sound_effects").values().get("0")));
+        assertTrue(((JsonArray)at(metadata,"historical_scene").values().get("limitations")).values().stream()
+                .anyMatch(value->text(value).contains("simultaneous sounds")));
     }
     @Test void controllerCurvesAndAbsentMolangVariantsNeverBecomeLinearOrZero() throws Exception {
         var clipFields=new LinkedHashMap<>(animation("a").fields());
@@ -164,7 +168,7 @@ class HistoricalSceneProjectionTest {
         JsonObject metadata=project(file(new Struct(clipFields)),s("controllers",map(new Entry(t("c"),s("initial",t("default"),"states",map(new Entry(t("default"),state)))))));
         JsonValue weight=at(at(metadata,"animations"),"a").values().get("blend_weight");
         assertEquals(0,number(object(weight).values().get("historical_molang_type")));
-        JsonObject curve=at(at(at(at(at(metadata,"animation_controllers"),"c"),"states"),"default"),"blend_transition");
+        JsonObject curve=at(at(at(at(at(metadata,"animation_controllers"),"c"),"states"),"default"),"blend_transitions");
         assertEquals(2,curve.values().size());
     }
     @Test void variantsShareImmutableSceneSubtreesAndChargeOnlyTheirOwnWrappers() throws Exception {

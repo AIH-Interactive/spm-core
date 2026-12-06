@@ -54,9 +54,11 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
     }
 
     @Override
-    public double blendSeconds(String source, String target, double legacy) {
+    public ControllerDefinition.State blendDeclaration(String source, String target,
+                                                       ControllerDefinition.State sourceState,
+                                                       ControllerDefinition.State targetState) {
         shortest = definition.outgoingRotation.get(source);
-        return shortest == null ? legacy : definition.graph.states().get(source).blendSeconds();
+        return shortest == null ? targetState : sourceState;
     }
 
     @Override

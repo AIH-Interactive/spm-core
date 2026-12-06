@@ -45,9 +45,9 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
             if (clip.delayed()) playbacks.put(animation.slot(),new PoseClipPlayback(clip,context));
         }
     }
-    @Override public double blendSeconds(String source,String target,double legacy) {
+    @Override public ControllerDefinition.State blendDeclaration(String source,String target,ControllerDefinition.State sourceState,ControllerDefinition.State targetState) {
         shortest=definition.outgoingRotation.get(source);
-        return shortest==null?legacy:definition.graph.states().get(source).blendSeconds();
+        return shortest==null?targetState:sourceState;
     }
     @Override public void beforeExit(List<ControllerRuntime.WeightedClip> clips,double elapsed,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
         for (var animation:clips) {
