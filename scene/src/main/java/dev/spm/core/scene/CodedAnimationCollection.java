@@ -17,6 +17,7 @@ public final class CodedAnimationCollection {
     private final long seed;
     private final Map<String,MolangProgram> functions;
     private final MolangHooks hooks;
+    private final MolangVariableScope scope;
     private FixedStepClock clock;
     private List<CodedPlayback> members;
     private CodedPoseMixer mixer;
@@ -31,7 +32,12 @@ public final class CodedAnimationCollection {
     }
     public CodedAnimationCollection(PoseAnimationLibrary library,BonePose bind,List<CodedControllerDefinition> definitions,int maximumCatchUpSteps,long seed,
                                     Map<String,MolangProgram> functions,MolangHooks hooks) {
-        this.functions=MolangContext.functionCopy(functions);this.hooks=Objects.requireNonNull(hooks);
+        this(library,bind,definitions,maximumCatchUpSteps,seed,functions,hooks,null);
+    }
+    /** @param scope entity-level {@code v.*} storage shared with the other owners of the same entity, or null for private storage */
+    public CodedAnimationCollection(PoseAnimationLibrary library,BonePose bind,List<CodedControllerDefinition> definitions,int maximumCatchUpSteps,long seed,
+                                    Map<String,MolangProgram> functions,MolangHooks hooks,MolangVariableScope scope) {
+        this.functions=MolangContext.functionCopy(functions);this.hooks=Objects.requireNonNull(hooks);this.scope=scope;
         this.library=Objects.requireNonNull(library);this.bind=Objects.requireNonNull(bind);this.definitions=List.copyOf(definitions);
         if(bind.boneCount()!=library.boneCount()||definitions.size()>4096)throw new IllegalArgumentException("Invalid coded collection shape");
         var names=new HashSet<String>();for(var definition:this.definitions){if(!names.add(definition.name()))throw new IllegalArgumentException("Duplicate coded controller name");if(definition.jsonController()!=null&&definition.jsonController().library!=library)throw new IllegalArgumentException("Controller was decoded against another animation library");}
@@ -60,7 +66,7 @@ public final class CodedAnimationCollection {
         var nextMixer=mixer.copy();
         var nextMembers=new ArrayList<CodedPlayback>(members.size());
         for (int i = 0, n = members.size(); i < n; i++) nextMembers.add(members.get(i).copy());
-        var context=new MolangContext(inputs,scripts,functions,budget,random,hooks);
+        var context=new MolangContext(inputs,priorState(),functions,budget,random,hooks);
         for(var member:nextMembers)context.retainedDeferred(member.deferred.size());
         boolean applyOneShot=true;
         if(lastFrame==null){context.initializeHooks();pulse(0,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,true);applyOneShot=false;}
@@ -82,7 +88,11 @@ public final class CodedAnimationCollection {
         long nextSequence=Math.addExact(sequence,effects.size());
         var frame=new CodedPoseFrame(instanceId,generation,frameId,advance.totalSteps(),advance.totalSteps()/60.0,pose,context.variables(),snapshots,effects);
         var nextScripts=context.snapshot();long nextRandom=context.randomState();budget.checkCancelled();
-        clock=nextClock;members=nextMembers;mixer=nextMixer;scripts=nextScripts;random=nextRandom;sequence=nextSequence;lastFrame=frame;return frame;
+        clock=nextClock;members=nextMembers;mixer=nextMixer;scripts=nextScripts;random=nextRandom;sequence=nextSequence;lastFrame=frame;publish(nextScripts);return frame;
+    }
+    /** Shared scope variables when attached, with this collection's own physics springs. */
+    private MolangState priorState() {
+        return scope==null?scripts:new MolangState(scope.variables(),scripts.physics);
     }
     private void pulse(long step,List<CodedPlayback> candidates,MolangContext context,boolean emit,Map<String,CodedControllerCommand> commands,CodedPoseMixer candidateMixer,boolean applyOneShot) {
         candidateMixer.beginPulse();
@@ -140,6 +150,9 @@ public final class CodedAnimationCollection {
         throw new IllegalStateException("Missing terminal fallback");
     }
     public synchronized void reset() {
-        generation=Math.incrementExact(generation);clock=new FixedStepClock(maximumCatchUp);members=initial();mixer=new CodedPoseMixer(bind);scripts=new MolangState();random=seed;sequence=0;lastFrame=null;
+        generation=Math.incrementExact(generation);clock=new FixedStepClock(maximumCatchUp);members=initial();mixer=new CodedPoseMixer(bind);
+        scripts=scope==null?new MolangState():new MolangState(scope.variables(),new MolangPhysics());random=seed;sequence=0;lastFrame=null;
     }
+    /** Publishes the committed candidate state to the shared scope after a successful frame. */
+    private void publish(MolangState committed) { if(scope!=null) scope.publish(committed.variables); }
 }

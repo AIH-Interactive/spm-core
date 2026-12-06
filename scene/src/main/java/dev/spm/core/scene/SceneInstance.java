@@ -25,6 +25,7 @@ public final class SceneInstance {
     private long randomState;
     private ControllerRuntime<Map<String,Double>> controller;
     private ControllerRuntime<Map<String,Double>> initialController;
+    private final MolangVariableScope scope;
 
     public SceneInstance(SceneDefinition definition, int maximumCatchUpSteps) {
         this(definition, null, maximumCatchUpSteps, 0);
@@ -36,7 +37,12 @@ public final class SceneInstance {
         this(definition, controller, maximumCatchUpSteps, 0);
     }
     public SceneInstance(SceneDefinition definition, ControllerDefinition controller, int maximumCatchUpSteps, long randomSeed) {
+        this(definition,controller,maximumCatchUpSteps,randomSeed,null);
+    }
+    /** @param scope entity-level {@code v.*} storage shared with the other owners of the same entity, or null for private storage */
+    public SceneInstance(SceneDefinition definition, ControllerDefinition controller, int maximumCatchUpSteps, long randomSeed, MolangVariableScope scope) {
         this.definition = Objects.requireNonNull(definition);
+        this.scope = scope;
         this.normalizedFunctions = MolangContext.functionCopy(this.definition.functions());
         maximumCatchUp=maximumCatchUpSteps; initialSeed=randomSeed;
         clock = new FixedStepClock(maximumCatchUpSteps);
@@ -58,7 +64,7 @@ public final class SceneInstance {
         FixedStepClock candidateClock = clock.copy();
         FixedStepClock.Advance advance = candidateClock.advance(nowNanos);
         long firstStep = advance.totalSteps() - advance.executedSteps();
-        MolangContext context = new MolangContext(inputs,scriptState,normalizedFunctions,budget,randomState,definition.hooks());
+        MolangContext context = new MolangContext(inputs,priorState(),normalizedFunctions,budget,randomState,definition.hooks());
         ControllerRuntime<Map<String,Double>> candidateController = controller == null ? null : controller.copy();
         List<EffectTimeline.Pending> pending = new ArrayList<>();
         if (lastFrame == null) {
@@ -116,12 +122,17 @@ public final class SceneInstance {
         controller = candidateController;
         randomState = context.randomState();
         lastFrame = candidate;
+        if (scope != null) scope.publish(candidateScriptState.variables);
         return candidate;
     }
     public synchronized void reset() {
         generation=Math.incrementExact(generation); clock=new FixedStepClock(maximumCatchUp);
-        scriptState=new MolangState(); variables=Map.of(); randomState=initialSeed;
+        scriptState=scope==null?new MolangState():new MolangState(scope.variables(),new MolangPhysics()); variables=Map.of(); randomState=initialSeed;
         effectSequence=0; lastFrame=null; controller=initialController==null?null:initialController.copy();
+    }
+    /** Shared scope variables when attached, with this scene's own physics springs. */
+    private MolangState priorState() {
+        return scope==null?scriptState:new MolangState(scope.variables(),scriptState.physics);
     }
     private MolangContext sceneContext(MolangContext context, long step) {
         Map<String, Double> builtins = new HashMap<>();

@@ -273,6 +273,11 @@ public final class MolangProgram {
                 return nullableNode(e -> e.context.parameter("arg"+Math.max(0,(int)index.run(e))),index);
             }
             if (Character.isDigit(name.charAt(0)) || name.charAt(0) == '.') {
+                // Bedrock's inclusive range literal (`0..9`) only ever appears as the second argument
+                // of `for_each`. It is reported as unsupported rather than as a malformed number so a
+                // model author can tell the two apart; the reference runtime has no range token at
+                // all (MolangLexerImpl token kinds carry DOT but no range operator).
+                if (name.contains("..")) throw unsupported("Unsupported range literal: " + name + " (0..9 ranges are outside this subset)", start);
                 try {
                     double number = Double.parseDouble(name);
                     if (!Double.isFinite(number)) throw syntax("Non-finite numeric literal", start);
@@ -280,6 +285,20 @@ public final class MolangProgram {
                 } catch (NumberFormatException ex) { throw syntax("Invalid number", start); }
             }
             if (accept("(")) {
+                if (name.equals("for_each")) {
+                    // The reference runtime does register a `for_each` function
+                    // (StandardBindings.FOR_EACH_FUNC, StandardBindings.java:53-68) but its iteration
+                    // source is a Java `Iterable` reached through `args.getValue(ctx, 1)`, and its
+                    // target is an `AssignableVariableExpression` (an lvalue, not a value). Nothing in
+                    // that Molang dialect can produce an Iterable: the lexer has no range token and no
+                    // array literal (MolangLexerImpl token kinds: DOT only), and no binding returns a
+                    // collection, so the Bedrock form `for_each('v.x', 0..9, {...})` cannot even parse
+                    // there — it degrades to the constant 0 of the parse-failure path
+                    // (docs/architecture/animation/molang-runtime.md:106). Inventing range semantics
+                    // would therefore add a loop the reference never executes, so this subset fails
+                    // loud and points at `loop`.
+                    throw unsupported("Unsupported statement: for_each (no iterable value exists in this subset; use loop(count, {...}))", start);
+                }
                 if (name.equals("loop")) {
                     Node count = expression(0);
                     require(",");
@@ -358,6 +377,14 @@ public final class MolangProgram {
             }
             if (name.equals("true")) return node(e -> 1);
             if (name.equals("false")) return node(e -> 0);
+            // `this` is a reserved context value in Bedrock Molang, but the reference runtime only
+            // reserves the *name*: `this` is in MolangNames.RESERVED_ROOTS (MolangNames.java:11, so it
+            // cannot be used as a mod namespace) while PrimaryBinding registers no binding for it
+            // (PrimaryBinding.java:31-44). An unresolved root identifier makes the reference parser
+            // throw "Failed to get property: this" (MolangParserImpl.java:126-129), and the model-content
+            // entry point turns any parse failure into the constant 0
+            // (docs/architecture/animation/molang-runtime.md:106). So the authored value of `this` is
+            // 0 in the reference too; this is a placeholder, not a context read, and `-this` is 0.
             if (name.equals("this")) return node(e -> 0);
             if (name.equals("math.pi")) return node(e -> Math.PI);
             if (name.equals("math.e")) return node(e -> Math.E);

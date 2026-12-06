@@ -31,6 +31,13 @@ final class ControllerRuntime<P> {
             if (animation.weight>0) EffectTimeline.append(animation.clip,start,end,initial,step,effects,context.budget());
         }
         default void enter(String state,long step,MolangContext context,List<EffectTimeline.Pending> effects) { }
+        /**
+         * Emitted immediately before {@link #beforeExit} on a real state change: the reference stop
+         * of the sounds the leaving state started, which precedes {@code on_exit}, the entering
+         * {@code on_entry} and the entering state's {@code sound_effects}
+         * ({@code BedrockAnimationController.transition}, BedrockAnimationController.java:266-285).
+         */
+        default void exitSounds(String state,long step,MolangContext context,List<EffectTimeline.Pending> effects) { }
         default boolean traverseInitialEmptyStates() { return false; }
     }
     private final ControllerDefinition definition;
@@ -113,6 +120,7 @@ final class ControllerRuntime<P> {
             if (target.animations().isEmpty() && !visited.add(selected.target())) {
                 throw new MolangException(MolangException.Reason.CONTROLLER_CYCLE, "Empty controller state cycle at " + selected.target());
             }
+            execution.exitSounds(state,step,sourceContext,effects);
             execution.beforeExit(active,timeAt(step),step,sourceContext,effects);
             run(source.onExit(), sourceContext);
             blendDeclaration = execution.blendDeclaration(state,selected.target(),source,target);

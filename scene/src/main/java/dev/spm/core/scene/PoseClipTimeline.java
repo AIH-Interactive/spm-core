@@ -46,6 +46,21 @@ final class PoseClipTimeline {
         if(effects.size()>=4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many effects in one frame");
         effects.add(new EffectTimeline.Pending(step,new AnimationClip.Cue(0,"sound",resource,Map.of())));
     }
+    /**
+     * Controller-scoped "stop the sounds this controller started" instruction, the Core equivalent of
+     * the reference {@code ControllerContext.soundManager().stopAllPlayingSounds()} that every state
+     * transition issues before the entering state's {@code sound_effects} play
+     * ({@code BedrockAnimationController.transition}, BedrockAnimationController.java:266, then
+     * 281-285).
+     * <p>
+     * The cue is spelled with the Host-visible {@code ysm.stop_all_sounds} request name in both the
+     * kind and resource slot because that is the only sound-stop form a host already understands;
+     * a private cue kind would be rejected by a host that switches on the effect resource.
+     */
+    static void stopSounds(long step,List<EffectTimeline.Pending> effects) {
+        if(effects.size()>=4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many effects in one frame");
+        effects.add(new EffectTimeline.Pending(step,new AnimationClip.Cue(0,"ysm.stop_all_sounds","ysm.stop_all_sounds",Map.of())));
+    }
     static void particle(String resource,long step,List<EffectTimeline.Pending> effects) {
         particle(resource,null,step,effects);
     }

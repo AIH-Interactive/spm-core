@@ -19,6 +19,7 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
     private final int[] bindGlow;
     private final int[] bindColors;
     private final Map<Integer,PoseClipPlayback> playbacks=new HashMap<>();
+    private final SoundTransitionGate sounds=new SoundTransitionGate();
     private Boolean shortest;
     PoseClipExecution(PoseAnimationLibrary library,BonePose bind,PoseControllerDefinition definition) {
         this.library=library; this.bind=bind; this.definition=definition; neutral=BonePose.identity(bind.boneCount());
@@ -36,6 +37,7 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
         bindRotation=source.bindRotation; bindPosition=source.bindPosition; bindScale=source.bindScale;
         bindOwnHidden=source.bindOwnHidden; bindChildrenHidden=source.bindChildrenHidden; bindGlow=source.bindGlow; bindColors=source.bindColors;
         shortest=source.shortest;
+        sounds.copyFrom(source.sounds);
     }
     @Override public void begin(List<ControllerRuntime.WeightedClip> clips,MolangContext context) {
         playbacks.clear();
@@ -67,7 +69,16 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
         else if (animation.weight()>0) PoseClipTimeline.append(clip,start,end,initial,step,local,effects);
     }
     @Override public void enter(String state,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
-        for(String sound:definition.sounds.getOrDefault(state,List.of())) { context.budget().step(); PoseClipTimeline.sound(sound,step,effects); }
+        List<String> sounds = definition.sounds.getOrDefault(state,List.of());
+        // A state that owns no sounds leaves the gate untouched: there is nothing to stop on exit and
+        // nothing to dedupe on re-entry.
+        if (sounds.isEmpty() || !this.sounds.enter(state)) return;
+        for(String sound:sounds) { context.budget().step(); PoseClipTimeline.sound(sound,step,effects); }
+    }
+    @Override public void exitSounds(String state,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
+        if (!sounds.exit()) return;
+        context.budget().step();
+        PoseClipTimeline.stopSounds(step,effects);
     }
     @Override public BonePose sample(List<ControllerRuntime.WeightedClip> clips,double elapsed,MolangContext context) {
         if (clips.isEmpty()) return bind;

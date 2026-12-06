@@ -24,6 +24,7 @@ public final class PoseAnimationController {
     private PoseFrame lastFrame;
     private final Map<String,MolangProgram> functions;
     private final MolangHooks hooks;
+    private final MolangVariableScope scope;
     public PoseAnimationController(PoseAnimationLibrary library,PoseControllerDefinition definition,BonePose bindPose,int maximumCatchUpSteps) {
         this(library,definition,bindPose,maximumCatchUpSteps,0);
     }
@@ -32,8 +33,13 @@ public final class PoseAnimationController {
     }
     public PoseAnimationController(PoseAnimationLibrary library,PoseControllerDefinition definition,BonePose bindPose,int maximumCatchUpSteps,long randomSeed,
                                    Map<String,MolangProgram> functions,MolangHooks hooks) {
+        this(library,definition,bindPose,maximumCatchUpSteps,randomSeed,functions,hooks,null);
+    }
+    /** @param scope entity-level {@code v.*} storage shared with the other owners of the same entity, or null for private storage */
+    public PoseAnimationController(PoseAnimationLibrary library,PoseControllerDefinition definition,BonePose bindPose,int maximumCatchUpSteps,long randomSeed,
+                                   Map<String,MolangProgram> functions,MolangHooks hooks,MolangVariableScope scope) {
         Objects.requireNonNull(library); Objects.requireNonNull(definition); Objects.requireNonNull(bindPose);
-        this.functions=MolangContext.functionCopy(functions);this.hooks=Objects.requireNonNull(hooks);
+        this.functions=MolangContext.functionCopy(functions);this.hooks=Objects.requireNonNull(hooks);this.scope=scope;
         if(definition.library!=library) throw new IllegalArgumentException("Controller was decoded against another animation library");
         if(bindPose.boneCount()!=library.boneCount()) throw new IllegalArgumentException("Controller bind pose does not match skeleton");
         controller=new ControllerRuntime<>(definition.graph,new PoseClipExecution(library,bindPose,definition));
@@ -60,7 +66,7 @@ public final class PoseAnimationController {
         }
         long firstStep=advance.totalSteps()-advance.executedSteps();
         var candidate=controller.copy();
-        var context=new MolangContext(inputs,scriptState,functions,budget,randomState,hooks);
+        var context=new MolangContext(inputs,priorState(),functions,budget,randomState,hooks);
         List<EffectTimeline.Pending> pending=new ArrayList<>();
         if(lastFrame==null) {at(context,0).initializeHooks();candidate.initialize(at(context,0),pending);}
         for(int offset=1;offset<=advance.executedSteps();offset++) {
@@ -81,12 +87,21 @@ public final class PoseAnimationController {
         long nextSequence=Math.addExact(sequence,effects.size());
         MolangState nextScriptState=context.snapshot();
         clock=candidateClock; controller=candidate; variables=frame.variables(); scriptState=nextScriptState; randomState=context.randomState(); sequence=nextSequence; lastFrame=frame;
+        if(scope!=null) scope.publish(nextScriptState.variables);
         return frame;
     }
     public synchronized void reset() {
         generation=Math.incrementExact(generation); clock=new FixedStepClock(maximumCatchUp);
-        scriptState=new MolangState(); variables=Map.of(); randomState=initialSeed;
+        scriptState=scope==null?new MolangState():new MolangState(scope.variables(),new MolangPhysics()); variables=Map.of(); randomState=initialSeed;
         sequence=0; lastFrame=null; controller=initialController.copy();
+    }
+    /**
+     * Frame entry state: the shared scope's committed variables when one is attached, with this
+     * owner's own physics springs, so a {@code v.*} write from a sibling owner is visible while the
+     * springs are advanced once per frame.
+     */
+    private MolangState priorState() {
+        return scope==null?scriptState:new MolangState(scope.variables(),scriptState.physics);
     }
     private static MolangContext at(MolangContext context,long step) {
         return context.overlayKnown(Map.of("life_time",step/60.0,"delta_time",1.0/60));
