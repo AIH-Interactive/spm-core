@@ -1,809 +1,809 @@
 {
   "files": [
     {
-      "bytes": 4161355,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10-javadoc.jar",
-      "sha256": "2838653aa092f62a9750a9706c5a6cebad8f01afd8e26d3abfb2abe255ae10e4"
+      "bytes": 4161352,
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11-javadoc.jar",
+      "sha256": "6990cd94921da3bee51fa93ccc47137e98962d4ede8339794d53fea29b1d4b6d"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10-javadoc.jar.sha256",
-      "sha256": "2c6fe69eca11d750559fe3692cd4224926f212001b48cc2df739c45324abe73e"
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11-javadoc.jar.sha256",
+      "sha256": "b95b9ce7cf36e43689540006ab076a703246fe6f2ad94ecbc42b1e901ddd95e3"
     },
     {
       "bytes": 2904,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10-sources.jar",
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11-sources.jar",
       "sha256": "f542f884e9b0d720db070848d287b6f1cf5b3e823087166b907f6292123fdf6b"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11-sources.jar.sha256",
       "sha256": "d5a33ba57f0d325062ade8220c5c013f900e341aee9e3d81d49a0227918721cc"
     },
     {
       "bytes": 10431,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10.jar",
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11.jar",
       "sha256": "30463582cfcf933741b679ebc0f174ec5d7d278debfd882aac843b438ef856cd"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10.jar.sha256",
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11.jar.sha256",
       "sha256": "044232c78d2cb6ab6cc15010c6379499da1d547bb6eeb66651b4a0c83f092cbe"
     },
     {
       "bytes": 3892,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10.module",
-      "sha256": "b7bcc0a13998997d2203246a4f8d3c77c0f3872c7885aae3ad52c1ed49be350d"
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11.module",
+      "sha256": "2d2d032f2e5de4d2858c55c9653936d333d1a7ecc68a8a5f5c1eae8ebb137112"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10.module.sha256",
-      "sha256": "3118bc5da894448f01246c59a03c3a4353b36901d18178aea30bb819fed0685f"
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11.module.sha256",
+      "sha256": "b072539b2bd769100ff998c9016d98cd310ea8f9cb6100d3224f5fab66b6994a"
     },
     {
       "bytes": 1273,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10.pom",
-      "sha256": "2eb9a209c30fe54f82be9c8692f59766a490896593a3de93876db67e0cd83de6"
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11.pom",
+      "sha256": "de36d0650ec44a4252f7f18bd742527403e3671dd6fea460af01a8579595c726"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/acceleration-api/1.3.10/acceleration-api-1.3.10.pom.sha256",
-      "sha256": "0a15c1bf11d972ce14a0717ddff0795fe680dc5c6e9164012fbbb9d94c6cd7ed"
+      "path": "dev/spm/core/acceleration-api/1.3.11/acceleration-api-1.3.11.pom.sha256",
+      "sha256": "8509389d1e6658cf4041b6c43bbcdb771e0c614b74cd5ee97018dc1b4c25547e"
     },
     {
-      "bytes": 4822614,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10-javadoc.jar",
-      "sha256": "a7c20b68557c29d1ef6f19ee44dc272ba0369e6c4f1fe0effc79994951aa4f7e"
+      "bytes": 4822576,
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11-javadoc.jar",
+      "sha256": "ec491d5c8b44b8013c87e8e7955350710b11b031c56eac6e17f7db8d6ec34d39"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10-javadoc.jar.sha256",
-      "sha256": "4dbd5f6fcce58a2ff584e35759956cae990eefaeaa95716ed75412b64132c7a1"
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11-javadoc.jar.sha256",
+      "sha256": "fb1607defa9857c347d3ad1555ea8884c59be8f9e718e66c4629eec97950e660"
     },
     {
       "bytes": 130784,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10-sources.jar",
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11-sources.jar",
       "sha256": "71d2b655a3ffa93ec9a72c6a7a01a58b18bf9e6d45a6e01f5f77fe60a3ddedd8"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11-sources.jar.sha256",
       "sha256": "9944aedca6799134692764ad98958ea39dfd5bbb026b0ccfd5dc5f242079b8a6"
     },
     {
       "bytes": 258490,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10.jar",
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11.jar",
       "sha256": "0aa83a1aad2b229ab8459a4d2154399fd757a742509739a3cdc91f905ffc952c"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10.jar.sha256",
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11.jar.sha256",
       "sha256": "a3c5d6c2259fa58f59c4cc6ad901f376f7f55fc5f4b5d99074d1f7f6d8fbb54e"
     },
     {
       "bytes": 3413,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10.module",
-      "sha256": "d4957cb698bcdc7b2c3bb324275dfce810f09e0e40faa338da94d67b1136c69e"
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11.module",
+      "sha256": "cc5a9d4a5ba28a1c783d8b71bda506b6485eede60aa3bb99223a277c75f90d4b"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10.module.sha256",
-      "sha256": "f91f0df75f81d9d202326615d226efa2685269f3992cfee3f271476f8fd66757"
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11.module.sha256",
+      "sha256": "844be1f80362ad9b8ed8b079f679a04b09a15c3434443d68b6d2b7ec9e0fe0ef"
     },
     {
       "bytes": 1035,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10.pom",
-      "sha256": "7ed68bdbfe2682d49928487db6222ca70aac585f365dbf8b3d2d729d806b1047"
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11.pom",
+      "sha256": "a6ba54a722706a0d676fd7198042c3525557aa7c503b80155616bb5995fa99a8"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/api/1.3.10/api-1.3.10.pom.sha256",
-      "sha256": "f3061a7d35f0a8f97feaf7788757278c0c2554fa1cbfdde4edd0866ebb5affe5"
+      "path": "dev/spm/core/api/1.3.11/api-1.3.11.pom.sha256",
+      "sha256": "14de6d9d4d8872d0e90d2d99682acf161ec2431084f49f5ff300f59345acc48c"
     },
     {
-      "bytes": 4169210,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10-javadoc.jar",
-      "sha256": "5c51d60a28024bed1fbe99ba9d57a572c58664e6b90fc1ee1d8206b6c9226377"
+      "bytes": 4169204,
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11-javadoc.jar",
+      "sha256": "1006e21b6dafd12af6cbed2cd2333e8c736b29a316a09823969fd7b9f682cb6e"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10-javadoc.jar.sha256",
-      "sha256": "2d0b9a758a1373e29b57813593517c8793d7ef24643d55180c602e00a5fb9af8"
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11-javadoc.jar.sha256",
+      "sha256": "2d6a24efe013273c8e1e4ae1733d3b29c6593ceb6698ae17a11dd955d2e39e91"
     },
     {
       "bytes": 8644,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10-sources.jar",
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11-sources.jar",
       "sha256": "bbc25ba3717b5cb6538e8ca043f1b84199148e390d3c6d5519c045b9fd7950d6"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11-sources.jar.sha256",
       "sha256": "92a07bb6448434d61a349590eba7f1a0e091f580c5a8688caa9ceaf6bc97898f"
     },
     {
       "bytes": 21486,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10.jar",
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11.jar",
       "sha256": "20fd06df48e7cdc63397288e106fe42fa94e0bc74a70a02a929bbd997dab6d6c"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10.jar.sha256",
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11.jar.sha256",
       "sha256": "337ab6fa83a674aa254d3d6402f3856069141b8304b608e7193cf274b6e15138"
     },
     {
       "bytes": 3793,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10.module",
-      "sha256": "81e7758ab09a7b9dc6f3818ce90a0b9d14226dcd03077f9ae9689494d29151c6"
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11.module",
+      "sha256": "0d4d7664320b6301d3f71c5957f27e4c0bac5520ff7a445dbbac5ce97870a713"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10.module.sha256",
-      "sha256": "f36e9759c74d784648ff11e8bf2d949dc8fe9611a5bbff7723495c78efb5ed33"
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11.module.sha256",
+      "sha256": "b804a5ee417dbc899c38f0a78c1aaeb2dc12c4d92a1c210127370cf341b6c65d"
     },
     {
       "bytes": 1251,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10.pom",
-      "sha256": "a5b20335da58b981ee745554b62e232ab896bcdbd820cf474a05bc4dd5effe84"
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11.pom",
+      "sha256": "fb156ac281bae4038abea2ceaadd4aa7c97b1c8360af3b0f4e971352a29c6494"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/codec/1.3.10/codec-1.3.10.pom.sha256",
-      "sha256": "c46c4bd5fb0279929d776d30efc47f45225fb9fac487e8638d1a5e5cdde5c11c"
+      "path": "dev/spm/core/codec/1.3.11/codec-1.3.11.pom.sha256",
+      "sha256": "147d531cb4169d485b40e3a650253ffd0d7594b780abb98e7340b299d82e58b2"
     },
     {
-      "bytes": 4216569,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10-javadoc.jar",
-      "sha256": "b27a2ab8ba71a013f1902b135c7c2f5908796130fdb019ac678b029fdbcc57de"
-    },
-    {
-      "bytes": 65,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10-javadoc.jar.sha256",
-      "sha256": "ace9dee0148ec647b26b329f19362b78a36a9b807a6e54e5cd04c323d8ebb143"
-    },
-    {
-      "bytes": 26879,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10-sources.jar",
-      "sha256": "8f39a722db8146442dd60cde032d61e0ebf2e2d2ab296e33220623fb0474caf2"
+      "bytes": 4216563,
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11-javadoc.jar",
+      "sha256": "6b64ee56fd3cca6496a273d90b9d3fbcaa4616030097c002288282d002130100"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10-sources.jar.sha256",
-      "sha256": "34741b8cde0dbeacf96b45075e1b48b1ecf4b66eb7be55ecfb6911f95648a0e7"
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11-javadoc.jar.sha256",
+      "sha256": "b4e90a8cac62316deb96a659c0e8b0a83398fd197dbd5c82b61776bf4fe3dd96"
+    },
+    {
+      "bytes": 26843,
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11-sources.jar",
+      "sha256": "42f02065d79b6891152ad7f6d8964bca4048fd87bb22fdb9ad54dabd8527b85e"
+    },
+    {
+      "bytes": 65,
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11-sources.jar.sha256",
+      "sha256": "caa1065f5d3da9785a12385a2d9710fe511768a70b11e03d4df7111b0fcac4fb"
     },
     {
       "bytes": 71153,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10.jar",
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11.jar",
       "sha256": "6461d252b2caee8edb01530cdd198058c010f39e0987415664f2ab7481993268"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10.jar.sha256",
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11.jar.sha256",
       "sha256": "8fa60171773e3edf5770d2ae7718c56a066370582275deab95967a4617ff048a"
     },
     {
       "bytes": 4342,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10.module",
-      "sha256": "274f20d8de0fc1da8adcf97f15395602b7103a21dbb42dbae861b94aea640488"
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11.module",
+      "sha256": "a7fb214599581cc18fabb848f23f97f540d1795f72af57020bd9a4f431f333e0"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10.module.sha256",
-      "sha256": "fb54e4e1da1a4449a78ef35a615f22e1adb744904c474da94222957d32a4a3f7"
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11.module.sha256",
+      "sha256": "d7c874463a54c2623e55704c1a7fe56d5c7347691bf8c0c573360e877bf2d57b"
     },
     {
       "bytes": 1631,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10.pom",
-      "sha256": "9a9a28c8c2e836bc54d0fe898c7b76603389da18922436023676f2475dcf922a"
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11.pom",
+      "sha256": "bb66fda207a7b2d6b8001139414291104d524f733f2ca544acc63ed95bdaa674"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bbmodel/1.3.10/format-bbmodel-1.3.10.pom.sha256",
-      "sha256": "5d5c6eabae79822a17c627cdf7775877f814064c24e269e0c93fdfe039eddce8"
+      "path": "dev/spm/core/format-bbmodel/1.3.11/format-bbmodel-1.3.11.pom.sha256",
+      "sha256": "e296e896b57c9341fdba17f1e1ef7807e41addbf74686bcbf1e445e068cbe3cc"
     },
     {
-      "bytes": 4153396,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10-javadoc.jar",
-      "sha256": "5fad07c307c8068220eab6b8e0dca58e91578c69727ae1c10355b00342b3e0a7"
-    },
-    {
-      "bytes": 65,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10-javadoc.jar.sha256",
-      "sha256": "3460119712feee93fb7d128d0d2595ca8efb6901d132db33423391ffff665bc0"
-    },
-    {
-      "bytes": 7913,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10-sources.jar",
-      "sha256": "e2f464a2fbd57fce6514bdff63deb84d5d47ec1a6298fe7c26ea63972998d851"
+      "bytes": 4153391,
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11-javadoc.jar",
+      "sha256": "d3e212aa3f265e41afa35574a3fc5fb3ebeb1f9ac799156531aec81cc33ae4ac"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10-sources.jar.sha256",
-      "sha256": "2f2d19601e72472557c31d70e33751762ce01e6d4d78c16904eddc15a8744dc2"
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11-javadoc.jar.sha256",
+      "sha256": "f59d60db1d2f232ccaf8a12b9b4426b54bacc728ef9f81313366e92a10db1391"
+    },
+    {
+      "bytes": 7902,
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11-sources.jar",
+      "sha256": "65f89fcd9b352450ec0c99181ecf21e62fddace70985982d5a69318d0e87ce65"
+    },
+    {
+      "bytes": 65,
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11-sources.jar.sha256",
+      "sha256": "7148426efbb081bcfb5de5924842ec98a9f0de09720eafa782b69f7554081ec3"
     },
     {
       "bytes": 22827,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10.jar",
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11.jar",
       "sha256": "35c71d5d1d725b73ea0d80df06e066d536a1b853af79ab419eaf138d9faa285a"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10.jar.sha256",
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11.jar.sha256",
       "sha256": "fd5619202ce6bb90a53ae3b71a9a901aca44e2fba99226e49a9b2d8bc30c94db"
     },
     {
       "bytes": 4035,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10.module",
-      "sha256": "5bd3b91a219d6a75196f9b21abde1fbe5316a38ed771ae50f33315c3725c3a74"
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11.module",
+      "sha256": "dcfc07a781c130a7798ca4d4a7f6a47d46f960a8e5e04ba374e4213442cc4d93"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10.module.sha256",
-      "sha256": "9f409f4e951fe85dbeb511531b6f8fb9df49c71a7e7d4127b2616a19717625c6"
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11.module.sha256",
+      "sha256": "4bf7df958042dc586c6100f9e8bdd9f216762cb04bf745ae95ba627f141fa95e"
     },
     {
       "bytes": 1454,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10.pom",
-      "sha256": "09305b6189ef359a07fa4a69e289cb3eb5c9af90032fcf0792eb1faa6cb6fed6"
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11.pom",
+      "sha256": "a9285ad7f370cb2b165469842831b84b8c27423d261b9403765e6b73f2fd3d74"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-bedrock/1.3.10/format-bedrock-1.3.10.pom.sha256",
-      "sha256": "ffeb283250ce02aa0c18bb4b00dcb35909d19881c1e5d1d02d49515d2b381d33"
+      "path": "dev/spm/core/format-bedrock/1.3.11/format-bedrock-1.3.11.pom.sha256",
+      "sha256": "ef5570eac77e5bd2f67c2a241339a8577cc50f9c6d4e80b81f78a840bcc501d2"
     },
     {
-      "bytes": 4184464,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10-javadoc.jar",
-      "sha256": "ed84eda347b3f3680ce35bf70dbc302181b2b43cc848b408c4398d7558650bd3"
+      "bytes": 4184458,
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11-javadoc.jar",
+      "sha256": "faac4e022969544e9f828bb2d4271e003f452c9a574c75f19540da33baa1ff72"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10-javadoc.jar.sha256",
-      "sha256": "4a61677d83de3dcd15dfa50536d27a677c74164e7587da1a97ebae0e48203400"
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11-javadoc.jar.sha256",
+      "sha256": "736c24369b518f4319e1643afd5b991767075d7ce127cc75655a1e6a3e8351d3"
     },
     {
       "bytes": 13402,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10-sources.jar",
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11-sources.jar",
       "sha256": "abf8abd0cca7024432ccd48f709c493efd633d4e5bf0b1c17ff68b88acae9884"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11-sources.jar.sha256",
       "sha256": "9973b2be08e940aaae44da9d3ffc7dfcfd7175d4903729781134cf2fa991fa45"
     },
     {
       "bytes": 32144,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10.jar",
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11.jar",
       "sha256": "f21604d7dd83f61208930eff9c56b99f1e24ed6760f18e5288f273f3332245c8"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10.jar.sha256",
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11.jar.sha256",
       "sha256": "fc792a3ffe37228ff483d51f205fa0e8bc34502229b539ec1ef5e0ae2573df15"
     },
     {
       "bytes": 4026,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10.module",
-      "sha256": "6aff881bb82afc2f1321b2ab5e540879f35304a09087088435e45201870078ad"
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11.module",
+      "sha256": "6cd61ef373a2309f27aceb221bdc26ae9fd2805920ad64a63a45b0e1d28aa56f"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10.module.sha256",
-      "sha256": "42400c8ffec732f568a2ead657b8669b6563a4d75ae1bfc88abba3ec4e424885"
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11.module.sha256",
+      "sha256": "9efaf4df9e7ed74c91fb65c0734b9571dc3a651139ff846f5f195cff7994ad83"
     },
     {
       "bytes": 1451,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10.pom",
-      "sha256": "51befb05eac070b291567b94e928fef0fb6dc8884c46cbbc378849dcaa96bff9"
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11.pom",
+      "sha256": "2bea688728a6c8a64e196468a5da682c79ad7ad74f12b62e22f9d3bdaf03d0b2"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-common/1.3.10/format-common-1.3.10.pom.sha256",
-      "sha256": "2b95a7e11866084f81a86c4c5e8e3c66799658680bae98de7d78ce703d0d0a51"
+      "path": "dev/spm/core/format-common/1.3.11/format-common-1.3.11.pom.sha256",
+      "sha256": "b5eed78b6fd17d76f9faf3058f1c635001d967f1da3ab4f635eb16ef126bc794"
     },
     {
-      "bytes": 4174354,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10-javadoc.jar",
-      "sha256": "8fce2f092e73f17398cff7fbf0521fed5d43a7f0e55ad1a6744ecd2c1049f1eb"
-    },
-    {
-      "bytes": 65,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10-javadoc.jar.sha256",
-      "sha256": "89f4e21628a40b88dfc3326a0812cfd722fb285e05cf222261700859632d6b96"
-    },
-    {
-      "bytes": 28769,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10-sources.jar",
-      "sha256": "38f521d6cc594818df25b0728ff92c97b0f007cbb887f292a2680eaa274bc7c1"
+      "bytes": 4174349,
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11-javadoc.jar",
+      "sha256": "df272739da352ee4d90bfba27dd1f0c1b11cf81ac74f71c002f83f209b3fd7e1"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10-sources.jar.sha256",
-      "sha256": "be678af507910ab11cace29527424861e110d0bf54c11b83d1bbbac042068dd7"
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11-javadoc.jar.sha256",
+      "sha256": "504501028642ce1d56a2942c7ab104343637ae5088b5a7ddfb28d1fa33f6c86a"
+    },
+    {
+      "bytes": 28728,
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11-sources.jar",
+      "sha256": "dae67ad836a2a8849a81b8d5bd369e669299742e34f3c0a34968258b62a0531f"
+    },
+    {
+      "bytes": 65,
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11-sources.jar.sha256",
+      "sha256": "30224bd42a4b8e185b98f72a381c11f28874fd221aba6f6318a468c597e5bef8"
     },
     {
       "bytes": 93610,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10.jar",
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11.jar",
       "sha256": "5d1bb00e187f7a6805265a0749de44adeb23a8c1dd2cd0af0211785552c7f02e"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10.jar.sha256",
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11.jar.sha256",
       "sha256": "d910b2f994e492f440d5a6513c97689d7ddfde71ba9f899614b43018d9336595"
     },
     {
       "bytes": 4811,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10.module",
-      "sha256": "158065f17187fde730469f7e3d14578e4473d50e42fb09d74f637d586021cf4e"
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11.module",
+      "sha256": "91c7f2d8781de47d683cdc1faf98d1945d0050324a7952f791386483861a7c86"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10.module.sha256",
-      "sha256": "db18279bc5f50119defbdba9c582130d107beea2ee23999dce505f566773d7ec"
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11.module.sha256",
+      "sha256": "e4628ab4abdefa3158cd10b6ee55ffc1bc49984437325d8927f8c806b260a80c"
     },
     {
       "bytes": 1997,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10.pom",
-      "sha256": "b89c230add9b0857ac76a7c26ceecdf25e1da50240fd387c052580e6d2e4292b"
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11.pom",
+      "sha256": "b819c6c0ae3ac16823434087174b00d8f468d39159f7c81054096278d12a2059"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-figura/1.3.10/format-figura-1.3.10.pom.sha256",
-      "sha256": "437ebf40aa3f8883868d32c2ae8d4b89fc9cacb4201f5a851d4c5e38a5cb3d2f"
+      "path": "dev/spm/core/format-figura/1.3.11/format-figura-1.3.11.pom.sha256",
+      "sha256": "11d83126ce013bf35fcd5f01e4bd0769591e5f43862cba9d870e72b764ceb36b"
     },
     {
-      "bytes": 4150032,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10-javadoc.jar",
-      "sha256": "84abc4d92f7f232be8695926ac6c59011bf7aad58e041810124c821a35316cda"
+      "bytes": 4150028,
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11-javadoc.jar",
+      "sha256": "38c135279018a9c2bc7d2fda58ce5226efccad8061a940a99d6c67baab85e522"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10-javadoc.jar.sha256",
-      "sha256": "906dd4b07d1e10cff4208516ce239c438e18e6f24335d7d5a25d78249d34d973"
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11-javadoc.jar.sha256",
+      "sha256": "33ac60ed2894d996d008d1dc55fb1939d65153cfe84b7916fa58d2a5b5bd19d0"
     },
     {
       "bytes": 19007,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10-sources.jar",
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11-sources.jar",
       "sha256": "65d8a9592eed4f9d133c0aa2f3a2662ac50c1bca4b85d759e34465d134cf55c7"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11-sources.jar.sha256",
       "sha256": "50cb23d0f6923fe3112ebbfd3e6df9151f09abcbc6497df44a9247030e804038"
     },
     {
       "bytes": 52390,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10.jar",
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11.jar",
       "sha256": "c731042bd44fff09b8bcc7e77d2c64c2dc7ced41f6be73e76e1cf07d2da6ea54"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10.jar.sha256",
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11.jar.sha256",
       "sha256": "d9c746f0061c784a152e7463d6cb4ca804ed566717011218489b40f5841ebc60"
     },
     {
       "bytes": 4009,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10.module",
-      "sha256": "5b5130b43135eabed7284299c2ad2e98d0fb8c5631eb5f077d66d88f83aa30de"
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11.module",
+      "sha256": "c10a283191965cac03041e4035e4044928f8becd5fc3f7a858b2cb4038cad231"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10.module.sha256",
-      "sha256": "7652e9d9e558cd8c922f354bac0d7013d3b944f6cde91b65f72c87e1f8891b9f"
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11.module.sha256",
+      "sha256": "f8263c17646a17b3135d3f974953694b4b8d437410cb00c8f140693bce2079aa"
     },
     {
       "bytes": 1448,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10.pom",
-      "sha256": "777c6bd1545be71021cd5c428b6346a700d8b1d3f7a3da685138cc6270e98fbb"
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11.pom",
+      "sha256": "caee426e9354711be93424cde0564d29dbcb2445e78e6de73116b521f9867218"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-gltf/1.3.10/format-gltf-1.3.10.pom.sha256",
-      "sha256": "fa4bdb3467febc705c9e6e3619ac93e570d1a69b09c6809560412f52b18927cd"
+      "path": "dev/spm/core/format-gltf/1.3.11/format-gltf-1.3.11.pom.sha256",
+      "sha256": "e4df9f9f4e49a17e32f002ba99683166630481f92bb49c15d8536d836ab2ce59"
     },
     {
-      "bytes": 4186504,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10-javadoc.jar",
-      "sha256": "aafc13481392d8abc4971050fffa601554e2dd3930df325826b8978a7b962801"
-    },
-    {
-      "bytes": 65,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10-javadoc.jar.sha256",
-      "sha256": "6293e596385ae5c7cf4d2d110b59cf455c4e5a2243f89eb6e6a0ef1eab0cc0df"
-    },
-    {
-      "bytes": 11022,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10-sources.jar",
-      "sha256": "0a5a7dd71a6c0572dca2c7f363121c027a7f7ea22fb6df71fe19e9fa7db10218"
+      "bytes": 4186499,
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11-javadoc.jar",
+      "sha256": "ad182a555310e6368e3d1ee086417d65fe29a5a7eda65f570f0fa60d84af9168"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10-sources.jar.sha256",
-      "sha256": "17f455840c6d2734845d83bfc361264dc9059cb955e10543e456c2809bc0a0fb"
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11-javadoc.jar.sha256",
+      "sha256": "f21d851245af564cc71819f5ac8392cda929e7335a1ad8ed6045464d7749a190"
+    },
+    {
+      "bytes": 11008,
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11-sources.jar",
+      "sha256": "ecb7918b7686cf531a33f552799b291167ace8bd0f47a4c2d31f0bc56c5d392d"
+    },
+    {
+      "bytes": 65,
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11-sources.jar.sha256",
+      "sha256": "f30d1d003d26f957319e77802f442722b5b71ddd4fc86b254522a3f7870ef9e6"
     },
     {
       "bytes": 35554,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10.jar",
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11.jar",
       "sha256": "159b7c98e8040893abd19dc2c58b245d1ac422732d9bdb5127fee4532e102f6a"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10.jar.sha256",
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11.jar.sha256",
       "sha256": "f5356ffb11799855367341033fabc2b9c16863ee22d6a64208a7cb03b9b02b1a"
     },
     {
       "bytes": 4158,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10.module",
-      "sha256": "05d27563dd6f89d339c10ab4e977835b8e01326845cef6368cb3d2b827cd6154"
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11.module",
+      "sha256": "2f64fe25a8098c2329d010526a51b7c6a892379e6f88121822adfd626390e0e7"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10.module.sha256",
-      "sha256": "5954c3b07a3e9d7599bd58da75d9196863e349550a5a9b3ad60e13d8c5ab54fd"
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11.module.sha256",
+      "sha256": "542cbc65ced45650ae717b64fe65f258dad6184214e3c4fa7de447dcd1f0257d"
     },
     {
       "bytes": 1628,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10.pom",
-      "sha256": "9be4e2f3d5ac4915c6e18105cb28e0f47dc96c0ab3b668a66ce43bd1917fa2fa"
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11.pom",
+      "sha256": "e93b947a69c6b560beb966df3d0fc80d999c49d87efe72d994f7b199f0aa0f59"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-v3d/1.3.10/format-v3d-1.3.10.pom.sha256",
-      "sha256": "116269688d0f091b12e7e4a763ff0bd41f359bdd97690c6298078522b107280f"
+      "path": "dev/spm/core/format-v3d/1.3.11/format-v3d-1.3.11.pom.sha256",
+      "sha256": "74afca84636a7ca7934a891d6e5f0a44a714722403052a21193d7ca5bb5ccc92"
     },
     {
-      "bytes": 4231994,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10-javadoc.jar",
-      "sha256": "8393bfd4c22ebce65303f04f8462583c350146a3984ca1ee6bfa21d14c845917"
-    },
-    {
-      "bytes": 65,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10-javadoc.jar.sha256",
-      "sha256": "4727bfbe0e13cf16f0302d11d219f02d8c9c759b80179ae2398bb9d723441356"
-    },
-    {
-      "bytes": 63959,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10-sources.jar",
-      "sha256": "a137634816c21ca6af3ba9c7c82a4f9a2db29d4a4de5bfc2af818b27b9468bad"
+      "bytes": 4231986,
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11-javadoc.jar",
+      "sha256": "762cd785af5fbc7bb43e2d86f29a68016b0909a1bba1aa1c14f839f6c4dc266c"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10-sources.jar.sha256",
-      "sha256": "bda92f9cee1a4263e16b6e5886ff97a3062aa5eb8dbc58fa265c6dc124357343"
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11-javadoc.jar.sha256",
+      "sha256": "5a62533b2c4ad9c5a1ed2ebfb038c05c9a7e52c28216d63bf60c35a835d9caa2"
     },
     {
-      "bytes": 138371,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10.jar",
-      "sha256": "ea0a18cc9aa0998caa4b7479ebcc928516153a314c449b6551b50358ec250bad"
+      "bytes": 64293,
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11-sources.jar",
+      "sha256": "4639b6d672681bf8ad1541447ed7e87a1d6f17e201f962826770bbe9941beeea"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10.jar.sha256",
-      "sha256": "eadf4acbb117ffcff80249c5fb937a846466e74bd6b0f86721f2a922aed38418"
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11-sources.jar.sha256",
+      "sha256": "71d3d769699829007c3d78b2d680d31c7d1438c3a67a0e338ba4b117760188d5"
+    },
+    {
+      "bytes": 138276,
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11.jar",
+      "sha256": "483b837318e069659bb241b564b0d047d5483058daae03efa70cd87d13af2923"
+    },
+    {
+      "bytes": 65,
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11.jar.sha256",
+      "sha256": "c33f8017a3e43d70cd9170d3760f512de3d1a70225b06604a6d254b54712df16"
     },
     {
       "bytes": 4474,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10.module",
-      "sha256": "17aeb4fefcf6312bf410227d9f8e6e3a887375a22e6cb93c9765e50c10efcd84"
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11.module",
+      "sha256": "74e7cae672d38c62dd5122da0541f302b01c034f46c7205ecd46e1fa8e216014"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10.module.sha256",
-      "sha256": "8bf5e875da71ad2e1a7d2c2906d822036b89c7e21600e7240eeae54ff000fc7c"
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11.module.sha256",
+      "sha256": "761153d84242b42069a2f8dcb7b91cc2785f4d7402c616daba90dd6fb34ccf38"
     },
     {
       "bytes": 1990,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10.pom",
-      "sha256": "8741f29d87a7d942099016933ce45e6a6a10935e7054f0656250a75927a54605"
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11.pom",
+      "sha256": "184fbb7e563fd34e575a45a2630a71b817fd5b25ce390476f3c65826469ea226"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/format-ysm/1.3.10/format-ysm-1.3.10.pom.sha256",
-      "sha256": "a9fbeff679cedfbdf1513fb20159b8e39902dd2f49e897327ead329e7169b211"
+      "path": "dev/spm/core/format-ysm/1.3.11/format-ysm-1.3.11.pom.sha256",
+      "sha256": "c683e73c24f90209874b180caccf60bc940492d163a29715e2644458be622f2e"
     },
     {
-      "bytes": 4169231,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10-javadoc.jar",
-      "sha256": "e107971831d73917160448c5b9bec7306a1606993ae00ff62f2caaab254064e2"
-    },
-    {
-      "bytes": 65,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10-javadoc.jar.sha256",
-      "sha256": "5a809e97d5b158739e892ae102fff1d3bc3c8b004f95750258177d99e61b6fd4"
-    },
-    {
-      "bytes": 10879,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10-sources.jar",
-      "sha256": "c81763b2b5e8b53f51ca88a2dbf66217371a7c9779a70ac34c28d9aa6319de10"
+      "bytes": 4169227,
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11-javadoc.jar",
+      "sha256": "a57799002f043f40a769ee8ece1407d34dee237199ed3ff388273962a38a17c9"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10-sources.jar.sha256",
-      "sha256": "87b13c3298d79ac253d0daf09622ec983093a398f82e78dcfa106edabf843ed5"
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11-javadoc.jar.sha256",
+      "sha256": "a758cac154915b3873fb16817d786b944b97b71a25a44f1043b30cdabfd0254c"
+    },
+    {
+      "bytes": 10851,
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11-sources.jar",
+      "sha256": "d7c18daebb7b71e2dc35fbd9db6c6e2932c696e41cf999bc829de307a689726f"
+    },
+    {
+      "bytes": 65,
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11-sources.jar.sha256",
+      "sha256": "ae7c607b12d7af4f4213b95641f800f397fb72a0cab346d607abd1b787f42ceb"
     },
     {
       "bytes": 21367,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10.jar",
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11.jar",
       "sha256": "aa7e91c5a4909ea67cfe7773630ee25beb623908b70dd3b45b7d514b42878621"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10.jar.sha256",
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11.jar.sha256",
       "sha256": "f58bea55a7e26c1be82dc407c621692ee5c8e6ba36741b5d4aaed5aa9828e0e6"
     },
     {
       "bytes": 3865,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10.module",
-      "sha256": "d9cad9e37d92f605b39ec242f67a4cb550fcacdd4f796c531c031111bc6c7dcd"
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11.module",
+      "sha256": "d829a0b87ca78650022d664a3c95108f37574bb92aca0a95f95c7941562ffd2b"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10.module.sha256",
-      "sha256": "6f552cf96341c266bb071a2e8d2fd812d93005cb1eb4be976e5e55341b493729"
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11.module.sha256",
+      "sha256": "b2c1d2cc2c6dffb6d2ece1a0e99b995789889bfab72c1f2b4515696d5fcaccdf"
     },
     {
       "bytes": 1274,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10.pom",
-      "sha256": "b6904947412dd247ef150b14c7b60a80c46d804fec3967343aef458e6571a46a"
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11.pom",
+      "sha256": "a951434c02f8c994409cd4b9d3479995ae63a1ec7f7b3afef18633cae64c0ec0"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/native-jni/1.3.10/native-jni-1.3.10.pom.sha256",
-      "sha256": "ec154e11377c018b8bbd72e2c4db82bba92ee74ca1bd62ba798be005ef51e052"
+      "path": "dev/spm/core/native-jni/1.3.11/native-jni-1.3.11.pom.sha256",
+      "sha256": "5785f1984f5320fa57bb46fa57e273972cc1db005dbedc247329612a6a8765a5"
     },
     {
-      "bytes": 4148961,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10-javadoc.jar",
-      "sha256": "e6f518e6393c1a6d71bfcb7998148b3724000a8054effae991fd5c8c653abc35"
+      "bytes": 4148958,
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11-javadoc.jar",
+      "sha256": "7cc7b804f6091b922531f5e0882d7012f7ccf4b8a99202060bb6046ca1f1e4f4"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10-javadoc.jar.sha256",
-      "sha256": "a3f27dbdffbc2431c44b63eb1d5b61f99e3018f6c8dc5aafd64047e87345a10d"
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11-javadoc.jar.sha256",
+      "sha256": "0886eba1426b2b2917ea14c45c9fd8dea8e63af28438d20a948dc4466394d881"
     },
     {
       "bytes": 3347,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10-sources.jar",
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11-sources.jar",
       "sha256": "457f419f872e439766c5ca9e104afa3602a0a3f18aa9484692414e88ea4fbfbf"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11-sources.jar.sha256",
       "sha256": "3a897cdc0e7f69356b34012353de82eb65a2dd87fc8744b487e2426591e414f7"
     },
     {
       "bytes": 11807,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10.jar",
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11.jar",
       "sha256": "5ee8339af7a0a298991a7277457117b1193569b8c5c1e6bf387ff14295fead9c"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10.jar.sha256",
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11.jar.sha256",
       "sha256": "c056a6d70d39621970daa695ec464a34c16f0dd93047a7860aaa613be73e4e3d"
     },
     {
       "bytes": 4923,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10.module",
-      "sha256": "36f3523d9411445384383cde35751a86b0606691c8c07fbfa43440081727d157"
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11.module",
+      "sha256": "8255ba5af5ceea06c5ffa142d60747ea2963ba32a95cae43e98971fbe2e70b85"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10.module.sha256",
-      "sha256": "bb4a317fa27976f368b54f454ea444d47de56031b6ac72b08fe178788f5fcb4a"
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11.module.sha256",
+      "sha256": "2694fd58e79b568ce14b1aad57b32e0d564521b9354714e581e75fbf42805a6a"
     },
     {
       "bytes": 2542,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10.pom",
-      "sha256": "a98f8db658e895f2cc7a25c46def6475db8c88ade1566ece77bf103587df260c"
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11.pom",
+      "sha256": "3ea8baa556c91d250a4d0f80daabe186f713770e36193ff9e9fa7fa19e650b9d"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/parser/1.3.10/parser-1.3.10.pom.sha256",
-      "sha256": "11891e71a6f5f61cf6d055c536fa823cf21946899e62b9de14158a2277b1a1b2"
+      "path": "dev/spm/core/parser/1.3.11/parser-1.3.11.pom.sha256",
+      "sha256": "9ea978124da013d9af2a240c604ae6426933b351f51ee3234d2bdf06da9f8c25"
     },
     {
-      "bytes": 4174614,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10-javadoc.jar",
-      "sha256": "c55a557efb9ebbc8daee4130eb6128e2cd416429d5ab262d5563261b64a00575"
+      "bytes": 4174607,
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11-javadoc.jar",
+      "sha256": "6a104f14cbbfb53af75b61bafd84ea2b6252a6b80cba34e764bfb006d6d59456"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10-javadoc.jar.sha256",
-      "sha256": "f589e8a1196793ed6acaaf50bddd629dd75b7835d0dd74f541cb720677e48aee"
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11-javadoc.jar.sha256",
+      "sha256": "7f5ea4297a4326d7f6d36f62ddf4238ebc598356be974f9e9b1aa8392cede4e9"
     },
     {
       "bytes": 15505,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10-sources.jar",
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11-sources.jar",
       "sha256": "8fbbeb8c6fe20dee53c9236bb8d947857d5c3b7438f65697403985b6b8315e06"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11-sources.jar.sha256",
       "sha256": "e1f7dfe3f807fa6ce5dee2a3c7d91d0110c35196e8c9561f505f73fda4c332b0"
     },
     {
       "bytes": 31976,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10.jar",
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11.jar",
       "sha256": "df5d9676d25fb331864432f3b0b0a1260a9907e3dd81c28694fd696cd8f239d1"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10.jar.sha256",
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11.jar.sha256",
       "sha256": "5795b9331c31a34ecfc14a3bc75a5f6cc52de2c67acbefaae4b51228b7a87ca3"
     },
     {
       "bytes": 4167,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10.module",
-      "sha256": "508b1a99b74606668c872cf532a6a3891beca2d01a9fe3a17ae7054963d0eaa0"
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11.module",
+      "sha256": "c6c82232b2da56df4a819f98647395475ba93a99f18efd0dbe0b0e4e5ef6c7d7"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10.module.sha256",
-      "sha256": "897378a5cd1d07952d925c0572cdbbdb1152387058ef36e3fa3c9bb89ae919d6"
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11.module.sha256",
+      "sha256": "64ba659aab6d8d742b2bd98eff3879157627239e0cc5913e747ecd2d27d93202"
     },
     {
       "bytes": 1449,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10.pom",
-      "sha256": "20c0245e8bfdb84951c3e2300ffc592f1d4c59bf0d71dc2781aac74ac00539e6"
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11.pom",
+      "sha256": "e9387b2e0e168e0c922138f8c0165f88eb5c01795c2c8b299129c46673a76d5e"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/render-cpu/1.3.10/render-cpu-1.3.10.pom.sha256",
-      "sha256": "3d849eb647d9cfa385c2f2ca5f9894a354ddb0539af4095dab1c4f1a1e98ba20"
+      "path": "dev/spm/core/render-cpu/1.3.11/render-cpu-1.3.11.pom.sha256",
+      "sha256": "54c2dc060d34728f178663a6fd66438fa29c09df63096f2494eb06f58ab39de9"
     },
     {
-      "bytes": 4169896,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10-javadoc.jar",
-      "sha256": "b7efcb1df0a08627464ae547f90592e90da0a74351d99e7c01458ac5f677b053"
+      "bytes": 4169893,
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11-javadoc.jar",
+      "sha256": "716b23c0d298a2791c4325bd61f34a76f1c09599750306a362f8746172b61c45"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10-javadoc.jar.sha256",
-      "sha256": "9759c33b828f73762f35a374a9164185c5cf0205b960625c703201a861b21b1c"
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11-javadoc.jar.sha256",
+      "sha256": "6d7c02f3671b3c8f783aea207fecd0b07f1e0bd2d63e03f4c6ee061945558303"
     },
     {
       "bytes": 9348,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10-sources.jar",
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11-sources.jar",
       "sha256": "ee0e08fdd6de86070715778ded2b99f00fd0c1d72b7c2f3a35b1cf70a382fbc1"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11-sources.jar.sha256",
       "sha256": "6d9a3276d59a7f94ebdb0ff66bcfba8f6ce13e28af81669de8e474f21cfe6272"
     },
     {
       "bytes": 24920,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10.jar",
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11.jar",
       "sha256": "b58981c4796c1ce1e97a5b74be30486d4bf22de17a62f22f09b0404d86235476"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10.jar.sha256",
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11.jar.sha256",
       "sha256": "d7f04d303c44c288151d95cf17da391f47c00f963b22f7e6f35358adae91e473"
     },
     {
       "bytes": 4603,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10.module",
-      "sha256": "60d5d748506bfb8b3ce164a3f75b9bddd7c37fa287a359b47a6a3c410fe57166"
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11.module",
+      "sha256": "9e3a07b5e9c3043561046bb68dfaa9250224dad855ee3c5fcec708e27f639e05"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10.module.sha256",
-      "sha256": "003a21d2fa2db958c953b0db2ea23addbbd9425ec0fb3ed33f6f2c4b5c00f70b"
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11.module.sha256",
+      "sha256": "9e9c3ade99be2db7bb26de0a981293911b2072800764ded8ec2dd0f6e3648f2d"
     },
     {
       "bytes": 1802,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10.pom",
-      "sha256": "0ca9502e28a54502925193f32ae5d2a4d4591f7c844d3b8c1f0e8c55232f99c9"
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11.pom",
+      "sha256": "6c4a74fffaedae9cdbefa454d2fc6fb0df2d01e83aa73d7f90b70b17d5d13268"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/runtime/1.3.10/runtime-1.3.10.pom.sha256",
-      "sha256": "dff3997e791afbd527aa7b170c650974e4c60cefed19a196f2a18a0d3877334a"
+      "path": "dev/spm/core/runtime/1.3.11/runtime-1.3.11.pom.sha256",
+      "sha256": "8f614ef32d6505cd3a4f543a896942e71284df61459f83ab8de7d95c768f45db"
     },
     {
-      "bytes": 4658131,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10-javadoc.jar",
-      "sha256": "1245359de8548396d59c6e8959f07c0e198dc04aca764a1b854692856d42a968"
-    },
-    {
-      "bytes": 65,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10-javadoc.jar.sha256",
-      "sha256": "b30ef84b9fbacd0882fac7f8d2792d838370e3bb28b1c987f2652305bca7e6a0"
-    },
-    {
-      "bytes": 143534,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10-sources.jar",
-      "sha256": "78959849a0ea1287d0e16d5658c33986758b2becea0804f6d3bcef8f229bd26d"
+      "bytes": 4663809,
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11-javadoc.jar",
+      "sha256": "e8e9d8025c5a20f59c5c141ca52e6197598a0b4cbb6637ba61048bcbfdeda344"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10-sources.jar.sha256",
-      "sha256": "e2ab93db081027ae6dccd0f4a148e1aeb216d7fc59c283ca9727d904f1698220"
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11-javadoc.jar.sha256",
+      "sha256": "2ef05a90b1621ef3f9955d952adb6a973852de4f7749880eb9770116e0cc4009"
     },
     {
-      "bytes": 375387,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10.jar",
-      "sha256": "441a501a99c59650b49922c06b9c9e6e519f9f624a7f553beb638bb0a1a14377"
+      "bytes": 145883,
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11-sources.jar",
+      "sha256": "0bc8f593dff3784b4a1c6e6d500cb9d05b81c0f765172f681bdf1703a12561bd"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10.jar.sha256",
-      "sha256": "bb500d1577976876a0df4de6827024295d34908c3aa31e7c3e67727d6d48bbc9"
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11-sources.jar.sha256",
+      "sha256": "7e7d740deb62323c28830e7f0dfc3214160d97fa5e0be51d1402a5a19dfdd812"
+    },
+    {
+      "bytes": 378902,
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11.jar",
+      "sha256": "06992cad56c4cd872ff019abfc325896e9ab36769528f5baaece04304b790217"
+    },
+    {
+      "bytes": 65,
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11.jar.sha256",
+      "sha256": "f182b4e27101af3e596aacaaadae12b4f1790816a4d5285db96c108920e73e29"
     },
     {
       "bytes": 3797,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10.module",
-      "sha256": "a0f92606289fce4433ef13ba1c63bfc91ebef3d3966797d9141f6ae2171b6e16"
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11.module",
+      "sha256": "b28a5ed03b9f6dc3a38b87eb708b023e08d582c4ee38497db7e87a84ad4af19e"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10.module.sha256",
-      "sha256": "90d4ca0c470c10bdcb7b717c12c25f11f962cb5e61f5a5fe6d7e6fc07f26aad6"
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11.module.sha256",
+      "sha256": "99cacd019653aec12a917a973deff95d2611a0cbff16ae9bc7ff45a8befb584f"
     },
     {
       "bytes": 1251,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10.pom",
-      "sha256": "9a1532d4d54b7a0cab3b6399b29b76e24f6170c7aed768e8ec58624b9dddf4cf"
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11.pom",
+      "sha256": "def71b50107c03b0240e12baee48d975950802d0b24e2a7317f876f2b75ccd4f"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/scene/1.3.10/scene-1.3.10.pom.sha256",
-      "sha256": "923438644987d4a9620d22756be6a222b09b9bf375454ddc5969527af7e22fd5"
+      "path": "dev/spm/core/scene/1.3.11/scene-1.3.11.pom.sha256",
+      "sha256": "23107bed68562cef13dcad1f6308d69a12d4d63ee0ab8e6df96b2a5df93211d7"
     },
     {
-      "bytes": 4206362,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10-javadoc.jar",
-      "sha256": "abb05458022239ea5690cb7d6164a50bc505cfa0b1958352fffeb3752c58dd4b"
+      "bytes": 4206353,
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11-javadoc.jar",
+      "sha256": "13db515488c0c13969797059d5ebe7ce583ed42ea257f6b54f37cdd42e43e613"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10-javadoc.jar.sha256",
-      "sha256": "21a50a2c7870e6bfa5403dc8a48d4a3b1ca94bfd8bd71ce256c0425ac0c8f60d"
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11-javadoc.jar.sha256",
+      "sha256": "6a61fa8e7ac3c5197389f98f185127834323e36ffe2c245095ce7ef22bd56d34"
     },
     {
       "bytes": 32168,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10-sources.jar",
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11-sources.jar",
       "sha256": "91322ee4aca099f91c29492ca4bef0aa07eb9bff6ef600e0460ad99f3a8375dd"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10-sources.jar.sha256",
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11-sources.jar.sha256",
       "sha256": "276c77a5deb064785927091f072097170be3fb63f9575ee23931ced1cc944c59"
     },
     {
       "bytes": 122914,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10.jar",
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11.jar",
       "sha256": "0e5ed9ebf1ab345793602dd1d844d196b6e4a9d85f513d5ee175114f66c43f1b"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10.jar.sha256",
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11.jar.sha256",
       "sha256": "23f377832c9763c6393d6d4e83b792fe20a6e7ffbdaec41f77ac5be24d68d04e"
     },
     {
       "bytes": 4147,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10.module",
-      "sha256": "019f40ea81ea6a21c41ebc984dc27d3fa2ca36299e0c364b49bf5e2ea933b093"
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11.module",
+      "sha256": "976924d401d8956bca464f7119776fec3b6a20276238f3a01e9fd32d883eb86e"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10.module.sha256",
-      "sha256": "35d0db68ab1d9d03bfe899ea71205d955065807aa93b65cf39d8ea8430ecc71b"
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11.module.sha256",
+      "sha256": "7c432f9844371e8b5d749710c402808a1bcd00a1e1ecb3c22df502916b86b736"
     },
     {
       "bytes": 1438,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10.pom",
-      "sha256": "5f6f5de272d7dcd8df1c54f32cd84be5209b2640d5959dcfee1cee76c34a9f61"
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11.pom",
+      "sha256": "4e5de6c0e13900719170c661cbb235116ad7b36fca7b90bcfc94419d3eee3248"
     },
     {
       "bytes": 65,
-      "path": "dev/spm/core/script-lua/1.3.10/script-lua-1.3.10.pom.sha256",
-      "sha256": "809f642d2349b31d051598def271e5397abbcc617bfc5b5b9357e3005762d6e4"
+      "path": "dev/spm/core/script-lua/1.3.11/script-lua-1.3.11.pom.sha256",
+      "sha256": "7a6368d7e8d765c3aaa016c5b3da674a1c1d952b98e8dbcf7e2dd80035cf1c25"
     },
     {
-      "bytes": 146052,
+      "bytes": 149825,
       "path": "inventory.json",
-      "sha256": "4aa3f398369d61225eccd101085d529f0c2c2ba45c2052299e4b7806f600c1fb"
+      "sha256": "0f644897e4cc96845ee2c4e3a0c519d3f85c08950326d5b7a41f614209d3e69d"
     },
     {
       "bytes": 1078,
@@ -821,9 +821,9 @@
       "sha256": "8715949c7e87d1cbde4a8cda589a44c22ef99750cde24ee97cf79da21e72122f"
     },
     {
-      "bytes": 12245,
+      "bytes": 12028,
       "path": "licenses/upstream-fixtures-Apache-2.0.txt",
-      "sha256": "a337972c561485cc0da11a8051e5ed7dfba810212bfbfe87a6ff3ce7b11b0168"
+      "sha256": "21d51184ae7a27b862cb8b42e201a4ae60354b7f782465352de7f8d9f2778928"
     },
     {
       "bytes": 1093,
@@ -876,9 +876,9 @@
       "sha256": "0127ab2f42c578584bf564fb3a360d1cc5d24cee645d1ff9fce98b43d4873583"
     },
     {
-      "bytes": 7865,
+      "bytes": 7742,
       "path": "locks/gradle/verification-metadata.xml",
-      "sha256": "0985aa160be6b7b2dadfd2aa923109b5fa4849324c2491d905cf933620d2a975"
+      "sha256": "bb061adda7fa1f958ddaa2dfdd652278518ed8f4202bbe5a930af3cad1782c25"
     },
     {
       "bytes": 1199,
@@ -926,6 +926,41 @@
       "sha256": "6ac08bf3096a47dbd7eae9d9707a29f28272d8107e597a1fd559b7087ac9a114"
     },
     {
+      "bytes": 579520,
+      "path": "native/aarch64-apple-darwin/libspm_core_native.dylib",
+      "sha256": "ed4963f0b7e0e21179a639dca377633268e744dc447e13eb2df46756bb2d8fdc"
+    },
+    {
+      "bytes": 304640,
+      "path": "native/aarch64-pc-windows-msvc/spm_core_native.dll",
+      "sha256": "b50439c96874b59fd1af8d74c3b00a383c487fe159a052ca9df6acb4932872b7"
+    },
+    {
+      "bytes": 700384,
+      "path": "native/aarch64-unknown-linux-gnu/libspm_core_native.so",
+      "sha256": "9a80b93fcc733cd741e4fb9721bf58b27cf989f5f6ba2f4496ccd1dd355b7404"
+    },
+    {
+      "bytes": 336384,
+      "path": "native/i686-pc-windows-msvc/spm_core_native.dll",
+      "sha256": "648f68afe6649f235523f6162f4968fa9d1a43b47a54960c702001adb683f876"
+    },
+    {
+      "bytes": 629280,
+      "path": "native/x86_64-apple-darwin/libspm_core_native.dylib",
+      "sha256": "ddea4fa9d49919725a478cbd2b02d63c3091765296a48b9027b6dae223c7a334"
+    },
+    {
+      "bytes": 380928,
+      "path": "native/x86_64-pc-windows-msvc/spm_core_native.dll",
+      "sha256": "60f5963926f305b1fc04db9a395664b0139726b51bfe33fad73f704f1c225df1"
+    },
+    {
+      "bytes": 712968,
+      "path": "native/x86_64-unknown-linux-gnu/libspm_core_native.so",
+      "sha256": "d6023dc65442a2b1976c70a0e8098d5a24756ffc4335c98d034589b5cf7c3a27"
+    },
+    {
       "bytes": 2383,
       "path": "provenance/allowed-sources.json",
       "sha256": "d66f1780b4aeba926cce8b2f9ccf93967748d8c7ac05476e77847655b50adc39"
@@ -954,8 +989,8 @@
   "scope": "LOCAL_RESOLVED_INVENTORY; preview only; full dependency licensing and source origin certification remain pending",
   "source": {
     "repository": "https://github.com/AIH-Interactive/spm-core",
-    "revision": "867ea92046df7fff0afe6bf223744ef16fb9dcce"
+    "revision": "d741aee049bcff90099e60e052105bfa2116f973"
   },
   "status": "PREVIEW",
-  "version": "1.3.10"
+  "version": "1.3.11"
 }
