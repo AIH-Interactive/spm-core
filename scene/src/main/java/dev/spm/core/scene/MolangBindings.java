@@ -6,8 +6,24 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-/** Immutable Host-sampled values and call results. Contains data, never executable callbacks. */
-public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValue> calls) {
+/**
+ * Immutable Host-sampled values and call results. Contains data, never executable callbacks, except the
+ * optional {@linkplain #dynamicCalls() dynamic call providers} a Host explicitly registers for calls whose
+ * argument tuple changes every frame.
+ *
+ * <p>{@link #call(String,List,long,String)} resolves in this order: the exact {@link Call} key, then a provider
+ * registered under the normalized call name, then {@link MolangException.Reason#UNKNOWN_FUNCTION} carrying that
+ * same {@link Call}. With no dynamic table the resolution is the previous one, bit for bit: exact key hit, or
+ * {@code UNKNOWN_FUNCTION}.</p>
+ *
+ * <p>Provider names are validated and normalized exactly like {@code values} names, and all three tables share
+ * the existing 4096 Host binding cap.</p>
+ *
+ * @param values sampled scalar or structured {@code query.*} values, keyed by normalized name
+ * @param calls sampled call results, keyed by the exact {@link Call} including its evaluated arguments
+ * @param dynamicCalls optional Host providers keyed by normalized call name; empty keeps the exact-key-only behaviour
+ */
+public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValue> calls, Map<String,Provider> dynamicCalls) {
     public record Call(String name,List<MolangValue> arguments,long occurrence,String controllerScope) {
         public Call(String name,List<MolangValue> arguments,long occurrence) {this(name,arguments,occurrence,"");}
         public Call(String name,List<MolangValue> arguments) { this(name,arguments,-1); }
@@ -20,16 +36,52 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
             if(occurrence < -1 || occurrence>=4096) throw new IllegalArgumentException("Invalid binding occurrence");
         }
     }
+
+    /**
+     * Host-supplied value source for one call name.
+     *
+     * <p>A provider is keyed by the normalized call name only, so it answers every frame even when the evaluated
+     * argument list (and therefore the exact {@link Call} key) changes between frames. It runs on the evaluator
+     * thread inside the frame, so it must not re-enter the scene, publish effects, or mutate Host state.</p>
+     *
+     * <p>Failure semantics: a provider never lets a Host exception escape the evaluator. A
+     * {@link RuntimeException} other than {@link MolangException} is captured and reported as
+     * {@link MolangException.Reason#UNKNOWN_FUNCTION} with the originating {@link Call} as
+     * {@link MolangException#bindingRequest()} and the Host failure as the cause; a {@link MolangException}
+     * thrown by a provider is rethrown unchanged so kernel control flow (for example
+     * {@link MolangException.Reason#STEPS} or {@link MolangException.Reason#CAPACITY}) keeps its reason. A
+     * provider that returns {@code null} counts as an absent binding and yields {@code UNKNOWN_FUNCTION}.</p>
+     */
+    @FunctionalInterface
+    public interface Provider {
+        /**
+         * @param name normalized call name, for example {@code query.mod.ysm.second_order}
+         * @param arguments evaluated call arguments, immutable
+         * @param occurrence occurrence index inside the owning controller scope, {@code -1} when unspecified
+         * @param controllerScope owning controller scope, {@code ""} when unspecified
+         * @return the sampled value, or {@code null} for an absent binding
+         */
+        MolangValue provide(String name,List<MolangValue> arguments,long occurrence,String controllerScope);
+    }
+
+    public MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValue> calls) {
+        this(values,calls,Map.of());
+    }
     public MolangBindings {
-        if(values.size()+calls.size()>4096) throw new IllegalArgumentException("At most 4096 Host bindings");
+        if(values.size()+calls.size()+dynamicCalls.size()>4096) throw new IllegalArgumentException("At most 4096 Host bindings");
         Map<String,MolangValue> normalized=new HashMap<>();
         values.forEach((key,value)-> {
             if(normalized.putIfAbsent(normalize(key),Objects.requireNonNull(value))!=null)
                 throw new IllegalArgumentException("Duplicate Host binding: "+key);
         });
-        values=Map.copyOf(normalized); calls=Map.copyOf(calls);
+        Map<String,Provider> providers=new HashMap<>();
+        dynamicCalls.forEach((key,provider)-> {
+            if(providers.putIfAbsent(normalize(key),Objects.requireNonNull(provider))!=null)
+                throw new IllegalArgumentException("Duplicate Host binding: "+key);
+        });
+        values=Map.copyOf(normalized); calls=Map.copyOf(calls); dynamicCalls=Map.copyOf(providers);
     }
-    public static MolangBindings empty() { return new MolangBindings(Map.of(),Map.of()); }
+    public static MolangBindings empty() { return new MolangBindings(Map.of(),Map.of(),Map.of()); }
     public MolangValue value(String name) { return MolangContext.lookup(values,normalize(name)); }
     public MolangValue call(String name,List<MolangValue> arguments) {
         return call(name,arguments,-1);
@@ -40,8 +92,22 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
     public MolangValue call(String name,List<MolangValue> arguments,long occurrence,String controllerScope) {
         Call request=new Call(name,arguments,occurrence,controllerScope);
         MolangValue result=calls.get(request);
-        if(result==null) throw new MolangException(MolangException.Reason.UNKNOWN_FUNCTION,"Host snapshot has no call: "+name,request);
+        if(result!=null) return result;
+        Provider provider=dynamicCalls.get(request.name());
+        if(provider==null) throw new MolangException(MolangException.Reason.UNKNOWN_FUNCTION,"Host snapshot has no call: "+name,request);
+        result=provide(provider,request);
+        if(result==null) throw new MolangException(MolangException.Reason.UNKNOWN_FUNCTION,"Dynamic call provider returned no value: "+name,request);
         return result;
+    }
+    private static MolangValue provide(Provider provider,Call request) {
+        try {
+            return provider.provide(request.name(),request.arguments(),request.occurrence(),request.controllerScope());
+        } catch(MolangException kernel) {
+            throw kernel;
+        } catch(RuntimeException hostFailure) {
+            throw new MolangException(MolangException.Reason.UNKNOWN_FUNCTION,
+                    "Dynamic call provider failed: "+request.name(),request,hostFailure);
+        }
     }
     private static String normalize(String name) {
         Objects.requireNonNull(name);
