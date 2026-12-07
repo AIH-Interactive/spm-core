@@ -1,0 +1,125 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-bedrock",
+    "version": "1.3.14",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.14"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-bedrock-1.3.14.jar",
+          "url": "format-bedrock-1.3.14.jar",
+          "size": 22827,
+          "sha512": "3809e1b9374add1711fe67e97aca8e67ac5b3a7d2cb2b9eac0f55a20a3c4506018e71b34e66c79a9acf567ee73f46c7c661cac5a20ff9b4add06cd5406f3f2a5",
+          "sha256": "35c71d5d1d725b73ea0d80df06e066d536a1b853af79ab419eaf138d9faa285a",
+          "sha1": "5df5fb2fe9fbab4acd568ceba30f136fee7090bc",
+          "md5": "d5d6c05a112e534bd5bca75b6149e856"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.3.14"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.14"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-bedrock-1.3.14.jar",
+          "url": "format-bedrock-1.3.14.jar",
+          "size": 22827,
+          "sha512": "3809e1b9374add1711fe67e97aca8e67ac5b3a7d2cb2b9eac0f55a20a3c4506018e71b34e66c79a9acf567ee73f46c7c661cac5a20ff9b4add06cd5406f3f2a5",
+          "sha256": "35c71d5d1d725b73ea0d80df06e066d536a1b853af79ab419eaf138d9faa285a",
+          "sha1": "5df5fb2fe9fbab4acd568ceba30f136fee7090bc",
+          "md5": "d5d6c05a112e534bd5bca75b6149e856"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-bedrock-1.3.14-sources.jar",
+          "url": "format-bedrock-1.3.14-sources.jar",
+          "size": 7902,
+          "sha512": "280a2e6718265137ddaa68e7d54b90ad23d655bbbb82e054f3eecf8a7b2dd7f796c26ec70d3a385e3679c23f86cf2226f3943e0afde421c424a252522c67564c",
+          "sha256": "65f89fcd9b352450ec0c99181ecf21e62fddace70985982d5a69318d0e87ce65",
+          "sha1": "d7e4aa8786ceb0d26a3a35e1e85cd89061c44532",
+          "md5": "d7c8c6d3fe0ef7a496b7f7a27b8e14f7"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-bedrock-1.3.14-javadoc.jar",
+          "url": "format-bedrock-1.3.14-javadoc.jar",
+          "size": 4153396,
+          "sha512": "2262190bd00ab18c916c4383eca446eec52314c75c79b97db126b12f434af3d30ee23b67da011a680f92a34c529a62347b6f56ca2591e4108f58a8c637abab57",
+          "sha256": "50555c7f254ebb4df725ff7b4227d5b4cabe9c0e35aef53946870d5e22d815ae",
+          "sha1": "d0c4322a84be3bc4c599eeaa410bb1bde4882b5f",
+          "md5": "3ef1c1203f2b46e985d90a01c6ba25f2"
+        }
+      ]
+    }
+  ]
+}
