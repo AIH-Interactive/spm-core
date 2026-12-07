@@ -91,7 +91,11 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
             var local=context.overlayKnown(Map.of("anim_time",time,"animation_finished",finished(animation,elapsed)?1.0:0.0));
             boolean driven=playback==null?clip.loop()!=PoseAnimationLibrary.Loop.ONCE || elapsed<=clip.duration():playback.driven(elapsed);
             var sample=library.sampleSparse(clip,time,local,driven);
-            context.budget().steps(boneCount);
+            // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not
+        // untrusted script, so it must not consume the script budget: charging bones x layers made
+        // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
+        // whole pose ("keeping last valid pose") and froze their animation.
+        context.budget().step();
             int kCount = sample.count();
             if (kCount == 0) continue;
             if (rotation == null) {
@@ -133,7 +137,11 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
     }
     @Override public BonePose blend(BonePose from,BonePose target,double progress,ScriptBudget budget) {
         int boneCount = bind.boneCount();
-        budget.steps(boneCount);
+        // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not
+        // untrusted script, so it must not consume the script budget: charging bones x layers made
+        // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
+        // whole pose ("keeping last valid pose") and froze their animation.
+        budget.step();
         float[] r=target.rotations(),p=target.translations(),s=target.scales();
         float[] ar=from.rotations(),ap=from.translations(),as=from.scales();
         double oneMinus = 1 - progress;

@@ -244,7 +244,11 @@ public final class PoseAnimationLibrary {
     }
     SparseSample sampleSparse(Clip clip, double localTime, MolangContext context, boolean drive) {
         context.budget().step();
-        context.budget().steps(boneCount());
+        // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not
+        // untrusted script, so it must not consume the script budget: charging bones x layers made
+        // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
+        // whole pose ("keeping last valid pose") and froze their animation.
+        context.budget().step();
         double weight = drive && clip != null && clip.blendWeight != null ? Math.max(0, clip.blendWeight.value(context)) : 1;
         if (!drive || clip == null || clip.bones.isEmpty()) {
             return SparseSample.EMPTY;
@@ -314,7 +318,11 @@ public final class PoseAnimationLibrary {
                               float[] rotations, float[] positions, float[] scales, boolean drive) {
         context.budget().step();
         int count = boneCount();
-        context.budget().steps(count);
+        // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not
+        // untrusted script, so it must not consume the script budget: charging bones x layers made
+        // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
+        // whole pose ("keeping last valid pose") and froze their animation.
+        context.budget().step();
         boolean[] driven=new boolean[Math.multiplyExact(count,3)];
         double weight=drive && clip!=null && clip.blendWeight!=null ? Math.max(0,clip.blendWeight.value(context)) : 1;
         if (drive && clip!=null && !clip.bones.isEmpty()) {

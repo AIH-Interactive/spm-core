@@ -72,7 +72,11 @@ final class CodedPoseMixer {
         for (int m = 0, mc = members.size(); m < mc; m++) {
             CodedPlayback member = members.get(m);
             if (!member.contributing) continue;
-            budget.steps(boneCount);
+            // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not
+        // untrusted script, so it must not consume the script budget: charging bones x layers made
+        // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
+        // whole pose ("keeping last valid pose") and froze their animation.
+        budget.step();
             boolean additive = member.additive && !member.jsonActive;
             double endProg = member.endingProgress;
             PoseAnimationLibrary.SparseSample sp = member.sparse;
@@ -221,7 +225,11 @@ final class CodedPoseMixer {
         float[][] target = {targetRot, targetPos, targetScale};
         float[][] neutral = {bindRot, bindPos, bindScale};
         float[][] previous = {poseRot, posePos, poseScale};
-        budget.steps(boneCount);
+        // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not
+        // untrusted script, so it must not consume the script budget: charging bones x layers made
+        // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
+        // whole pose ("keeping last valid pose") and froze their animation.
+        budget.step();
         for (int bone = 0; bone < boneCount; bone++) {
             int offset = bone * 3;
             for (int channel = 0; channel < 3; channel++) {

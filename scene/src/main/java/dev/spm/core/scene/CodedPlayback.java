@@ -228,7 +228,11 @@ final class CodedPlayback implements CodedControl {
         contributing=decision!=CodedPlayDecision.PAUSE;changed=false;
     }
     private static void blendInPlace(float[] fr,float[] fp,float[] fs,float[] r,float[] p,float[] s,int boneCount,double progress,boolean immediateScale,ScriptBudget budget) {
-        budget.steps(boneCount);
+        // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not
+        // untrusted script, so it must not consume the script budget: charging bones x layers made
+        // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
+        // whole pose ("keeping last valid pose") and froze their animation.
+        budget.step();
         double oneMinus = 1 - progress;
         for(int bone=0;bone<boneCount;bone++) {
             int offset=bone*3;PoseRotation.blend(fr,r,offset,progress,r);

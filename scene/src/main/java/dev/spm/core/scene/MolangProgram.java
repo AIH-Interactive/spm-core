@@ -86,6 +86,69 @@ import java.util.Objects;
  *       authors write the Bedrock form and it used to fail with a blanket {@code UNSUPPORTED}.</li>
  * </ul>
  *
+ * <h2>Blocks and block-level conditionals</h2>
+ *
+ * <p>A brace group is a general primary expression, not a {@code loop}/{@code for_each} special case,
+ * so an author may write it anywhere an expression may stand:
+ *
+ * <pre>
+ * cond ? { v.a = 1; v.b = 2; } : { v.a = 0; }   // both branches are blocks
+ * cond ? { v.a = 1; }                           // no else: false leaves nothing behind
+ * v.r = { v.t = 5; v.t * 2; };                  // a block as a right value: 10
+ * loop(4, { cond ? { v.n = v.n + 1; } });       // inside existing loop bodies
+ * </pre>
+ *
+ * <p>Precedence, on the reference runtime's own scale (see the table in {@link #precedence(String)}):
+ * {@code ?}/{@code :} binds looser than every binary operator except {@code ??} and {@code =}, and the
+ * two branches are parsed at that same level, so conditional chains are right-associative and
+ * {@code a ?? b ? c : d} is {@code a ?? (b ? c : d)} while {@code a ? b : c ?? d} is
+ * {@code (a ? b : c) ?? d}, exactly as the reference parser produces
+ * ({@code MolangParserImpl.java:256-271}, with {@code PRECEDENCE_QUES = 1400} at
+ * {@code MolangParserImpl.java:43} and {@code NULL_COALESCE = 1200}/{@code ASSIGN = 1} at
+ * {@code BinaryExpression.java:128-129}). A {@code ;} can never escape a block: the group owns its own
+ * statement list and only the group's value reaches the enclosing expression.
+ *
+ * <p>Value semantics, taken from the reference evaluator:
+ *
+ * <ul>
+ *   <li>A block's value is its <em>last</em> statement's value
+ *       ({@code ExpressionEvaluatorImpl.java:241-257} — {@code visitExecutionScope} keeps
+ *       {@code lastResult} and returns it). A trailing {@code ;} does not change it: the reference
+ *       separates statements with {@code ;} in the grammar ({@code MolangParserImpl.java:112-115}),
+ *       so {@code { v.a = 1; }} is {@code 1}, not {@code 0}. That is what is implemented here; the
+ *       "semicolon-terminated block is 0" reading that sometimes circulates for Bedrock is
+ *       contradicted by the only runtime available to check, so it is not implemented.</li>
+ *   <li>An <em>empty</em> block is absent, because the reference's {@code lastResult} starts as
+ *       {@code null} ({@code ExpressionEvaluatorImpl.java:243}); only the program root starts at
+ *       {@code 0d} ({@code ExpressionEvaluatorImpl.java:195}), which this class reproduces by
+ *       seeding the root statement list with {@code 0} and every block literal with absence.</li>
+ *   <li>{@code cond ? yes : no} evaluates the chosen branch and yields its value
+ *       ({@code ExpressionEvaluatorImpl.java:393-399}).</li>
+ *   <li>{@code cond ? yes} without {@code :} is the reference's {@code BinaryExpression.Op.CONDITIONAL}
+ *       ({@code MolangParserImpl.java:267-270}), evaluated as "truthy condition yields the right
+ *       operand, otherwise {@code null}" ({@code ExpressionEvaluatorImpl.java:105-111}); so the false
+ *       outcome is an <em>absent</em> value, not {@code 0}.</li>
+ *   <li>{@code break}/{@code continue} inside a block are unchanged: they are accepted when the
+ *       parser is inside a {@code loop}/{@code for_each} and behave as before, because the loop-body
+ *       counter is a property of the enclosing loop, not of the block. Blocks never reset it, which
+ *       is why {@code loop(2, { cond ? { break; } : { } })} breaks the loop.</li>
+ * </ul>
+ *
+ * <p>Deliberate divergences (all stricter, all authoring errors the reference silently swallows):
+ *
+ * <ul>
+ *   <li>An empty block used directly as a {@code ?:} branch is rejected with a message naming the
+ *       branch and the {@code ?}; the reference parses it into an empty scope that yields
+ *       {@code null}. Empty blocks stay legal everywhere else ({@code for_each('v.i', 0..2, { })} is
+ *       an existing, tested spelling).</li>
+ *   <li>An unterminated block, a missing {@code :} and a missing branch each report the position of
+ *       the {@code ?} or the block's opening brace instead of a bare "Unterminated block" at the
+ *       cursor.</li>
+ *   <li>{@code a ? b : c = 1} is rejected ("Assignment requires variable or temp"). The reference
+ *       parses it as an assignment to a ternary and then drops the write
+ *       ({@code ExpressionEvaluatorImpl.java:78-104}, see the {@code TODO} at {@code :102}).</li>
+ * </ul>
+ *
  * <p>Cost when unused: zero. No existing expression gains a node, a branch in the evaluator or a
  * value allocation; parsing pays one string comparison per operator token to recognise {@code ..},
  * and only a program that actually contains {@code for_each} builds a looping node. Measured on this
@@ -94,11 +157,21 @@ import java.util.Objects;
  * 315.7 us in a cold full-suite run, i.e. 0.12-0.32 us per iteration — dominated by the per-node
  * {@link ScriptBudget} atomic step, not by the range. {@code MolangForEachTest} asserts the 1 ms
  * ceiling on every run and prints the measured number.
+ *
+ * <p>The conditional work adds nothing to an expression that has no {@code ?}: the branch is one
+ * more token comparison in the existing Pratt loop. A conditional costs the same single node it
+ * already cost (one {@code ?:} node over the two branches); the {@code :}-less form now holds two
+ * children instead of three, because the old placeholder "absent" node is gone. A block literal
+ * costs one node over its statement list, and each statement charges its own
+ * {@link ScriptBudget#step()} exactly as a top-level statement does
+ * ({@code MolangBlockTernaryTest#blockStatementsKeepChargingTheStepBudget} pins the accounting).
  */
 public final class MolangProgram {
     private static final int MAX_SOURCE = 65_536;
     private static final int MAX_TOKENS = 8_192;
     private static final int MAX_TREE_DEPTH = 128;
+    /** Precedence of {@code ?}/{@code :} on the {@link #precedence(String)} scale (see there). */
+    private static final int TERNARY_PRECEDENCE = 3;
     private static final Map<String, Integer> MATH = Map.ofEntries(
             Map.entry("abs", 1), Map.entry("sin", 1), Map.entry("cos", 1), Map.entry("tan", 1),
             Map.entry("asin", 1), Map.entry("acos", 1), Map.entry("atan", 1), Map.entry("atan2", 2),
@@ -255,24 +328,56 @@ public final class MolangProgram {
         boolean rangeAllowed;
         boolean rangeEnd;
         int rangeLiterals;
+        // The block literal parsed most recently, and whether it was empty. A conditional branch that
+        // is exactly that node (identity, so a block that continued into `{ } + 1` no longer matches)
+        // and empty is an authoring error; the starter position names the `{` in the message.
+        Node lastBlockNode;
+        boolean lastBlockEmpty;
+        int lastBlockStart = -1;
+        /** Statement count of the block closed most recently, so {@link #blockLiteral()} can flag emptiness. */
+        int lastStatementCount;
         Parser(String source,int tokenLimit,int depthLimit) { this.source=source; this.tokenLimit=tokenLimit; this.depthLimit=depthLimit; next(); }
         Node parse() {
-            Node root = sequence("");
+            Node root = sequence("", -1);
             require("");
             return root;
         }
-        Node sequence(String end) {
+        /**
+         * Parses a statement list delimited by {@code terminator}: {@code "}"} for a block literal,
+         * {@code ""} for the program root.
+         *
+         * <p>{@code openPosition} is the source offset of the opening brace, or {@code -1} at the root,
+         * so an unterminated block reports where it started instead of only where the input ran out.
+         * Statements are separated - not terminated - by {@code ;}: a trailing {@code ;} before the
+         * terminator is legal and does not change the value, which is the last statement's
+         * ({@code ExpressionEvaluatorImpl.java:241-257} keeps the last result; the reference grammar
+         * separates statements with {@code ;} at {@code MolangParserImpl.java:112-115}).
+         *
+         * <p>The root list is seeded with {@code 0} and a block literal with absence, matching
+         * {@code ExpressionEvaluatorImpl.java:195} (program list starts at {@code 0d}) against
+         * {@code :243} (a scope starts at {@code null}).
+         */
+        Node sequence(String terminator, int openPosition) {
             List<Node> statements = new ArrayList<>();
-            while (!token.equals(end)) {
-                if (token.isEmpty()) throw syntax("Unterminated block", position);
+            while (!token.equals(terminator)) {
+                if (token.isEmpty()) throw syntax("Unterminated block: the block opened at character "
+                        + openPosition + " is missing its '" + terminator + "' (input ends at character "
+                        + source.length() + ")", position);
                 if (accept(";")) continue;
                 Node statement = expression(0);
                 statements.add(statement);
-                if (!accept(";") && !token.equals(end)) throw syntax("Expected semicolon", position);
+                if (!accept(";") && !token.equals(terminator)) {
+                    throw syntax("Expected ';' after a statement"
+                            + (openPosition >= 0 ? " in the block opened at character " + openPosition : "")
+                            + ", found '" + token + "'", position);
+                }
             }
+            int count = statements.size();
+            if (openPosition >= 0) lastStatementCount = count;
+            MolangValue seed = openPosition < 0 ? MolangValue.number(0) : MolangValue.missing();
             Node[] children = statements.toArray(Node[]::new);
             return nullableNode(e -> {
-                MolangValue result = MolangValue.number(0);
+                MolangValue result = seed;
                 for (Node statement : children) {
                     result = statement.runNullable(e);
                     if (e.flow != Flow.NONE) break;
@@ -280,70 +385,144 @@ public final class MolangProgram {
                 return result;
             }, children);
         }
+        /**
+         * Parses a brace group and its statement list. The group is an ordinary primary expression
+         * ({@code MolangParserImpl.java:90-118} parses it in {@code parseSingle}), which is what makes
+         * {@code cond ? {...} : {...}} and {@code v.r = {...};} work without any loop-specific rule;
+         * {@code loop}/{@code for_each} bodies simply pass through here.
+         */
+        Node blockLiteral() {
+            int open = position;
+            next();
+            Node body = sequence("}", open);
+            require("}");
+            lastBlockNode = body;
+            lastBlockEmpty = lastStatementCount == 0;
+            lastBlockStart = open;
+            return body;
+        }
         Node expression(int minimum) {
             if (++nesting > depthLimit) throw syntax("Parser nesting exceeds "+depthLimit, position);
-            try {
-                Node left = primary();
-                while (true) {
-                    if(token.equals(".")) {
-                        next();
-                        String field=token;
-                        if(!isValidPropertyName(field)) throw syntax("Expected property name",position);
-                        next(); Node owner=left;
-                        left=nullableNode(e -> owner.runNullable(e).field(field),owner);
-                        continue;
-                    }
-                    if (token.equals("?") && minimum <= 3) {
-                        next();
-                        Node condition = left;
-                        Node yes = expression(0);
-                        Node no = accept(":") ? expression(3) : nullableNode(e -> MolangValue.missing());
-                        left = nullableNode(e -> truth(condition.run(e)) ? yes.runNullable(e) : no.runNullable(e), condition, yes, no);
-                        continue;
-                    }
-                    if (token.equals("..")) {
-                        // A range endpoint never opens a nested range: `0..4..2` is start/end/step.
-                        if (rangeEnd) break;
-                        if (!rangeAllowed) throw unsupported(
-                                "Unsupported range literal (a..b): a range value is only valid as the for_each iteration source",
-                                position);
-                        int rangePosition = position;
-                        next();
-                        Node end = rangePart();
-                        Node step = null;
-                        if (token.equals("..")) { next(); step = rangePart(); }
-                        left = rangeNode(left, end, step);
-                        continue;
-                    }
-                    int precedence = precedence(token);
-                    if (precedence < minimum || precedence < 0) break;
-                    String op = token;
+            try { return continuation(primary(), minimum); }
+            finally { nesting--; }
+        }
+        /**
+         * Pratt loop over an already parsed left value.
+         *
+         * <p>{@code ?} is an operator at {@link #TERNARY_PRECEDENCE}, so it is taken whenever the
+         * caller's minimum is at or below that level and the branches themselves are parsed at the
+         * same level. Equal-level parsing is what makes conditional chains right-associative, exactly
+         * as the reference gets it by refusing only a strictly greater precedence
+         * ({@code MolangParserImpl.java:257}: {@code lastPrecedence > PRECEDENCE_QUES} stops the
+         * parse) and passing {@code PRECEDENCE_QUES} into both branches ({@code :262}, {@code :267}).
+         */
+        Node continuation(Node left,int minimum) {
+            while (true) {
+                if(token.equals(".")) {
                     next();
-                    Node right = expression(op.equals("=") ? precedence : precedence + 1);
-                    Node first = left;
-                    if (op.equals("=")) {
-                        String target = first.writable;
-                        if (target == null) throw syntax("Assignment requires variable or temp", position);
-                        left = nullableNode(e -> {
-                            MolangValue value = right.runNullable(e);
-                            if (target.startsWith("v.")) e.context.variable(target.substring(2), value);
-                            else if(target.startsWith("c.")) e.context.contextVariable(target.substring(2),value);
-                            else e.context.temporary(e.temporary,target.substring(2),value);
-                            return value;
-                        }, right);
-                    } else if (op.equals("??")) {
-                        left = nullableNode(e -> {
-                            MolangValue value = first.runNullable(e);
-                            return value == MolangValue.missing() ? right.runNullable(e) : value;
-                        }, first, right);
-                    } else if(List.of("==","!=","<","<=",">",">=","&&","||").contains(op)) {
-                        left=nullableNode(e -> MolangValue.bool(compare(op,first,right,e)),first,right);
-                    } else {
-                        left = node(e -> binary(op, first, right, e), first, right);
-                    }
+                    String field=token;
+                    if(!isValidPropertyName(field)) throw syntax("Expected property name",position);
+                    next(); Node owner=left;
+                    left=nullableNode(e -> owner.runNullable(e).field(field),owner);
+                    continue;
                 }
-                return left;
-            } finally { nesting--; }
+                if (token.equals("?") && minimum <= TERNARY_PRECEDENCE) {
+                    int question = position;
+                    next();
+                    left = conditional(left, question);
+                    continue;
+                }
+                if (token.equals("..")) {
+                    // A range endpoint never opens a nested range: `0..4..2` is start/end/step.
+                    if (rangeEnd) break;
+                    if (!rangeAllowed) throw unsupported(
+                            "Unsupported range literal (a..b): a range value is only valid as the for_each iteration source",
+                            position);
+                    int rangePosition = position;
+                    next();
+                    Node end = rangePart();
+                    Node step = null;
+                    if (token.equals("..")) { next(); step = rangePart(); }
+                    left = rangeNode(left, end, step);
+                    continue;
+                }
+                int precedence = precedence(token);
+                if (precedence < minimum || precedence < 0) break;
+                String op = token;
+                next();
+                Node right = expression(op.equals("=") ? precedence : precedence + 1);
+                Node first = left;
+                if (op.equals("=")) {
+                    String target = first.writable;
+                    if (target == null) throw syntax("Assignment requires variable or temp", position);
+                    left = nullableNode(e -> {
+                        MolangValue value = right.runNullable(e);
+                        if (target.startsWith("v.")) e.context.variable(target.substring(2), value);
+                        else if(target.startsWith("c.")) e.context.contextVariable(target.substring(2),value);
+                        else e.context.temporary(e.temporary,target.substring(2),value);
+                        return value;
+                    }, right);
+                } else if (op.equals("??")) {
+                    left = nullableNode(e -> {
+                        MolangValue value = first.runNullable(e);
+                        return value == MolangValue.missing() ? right.runNullable(e) : value;
+                    }, first, right);
+                } else if(List.of("==","!=","<","<=",">",">=","&&","||").contains(op)) {
+                    left=nullableNode(e -> MolangValue.bool(compare(op,first,right,e)),first,right);
+                } else {
+                    left = node(e -> binary(op, first, right, e), first, right);
+                }
+            }
+            return left;
+        }
+        /**
+         * Parses everything after a {@code ?}: the true branch, then the optional {@code :} and false
+         * branch.
+         *
+         * <p>Shape and values follow {@code MolangParserImpl.java:256-271} and
+         * {@code ExpressionEvaluatorImpl.java:105-111}/{@code :393-399}: with a {@code :} the result is
+         * the chosen branch's value; without one the result is the true branch's value when the
+         * condition holds and an <em>absent</em> value otherwise (the reference's
+         * {@code Op.CONDITIONAL} returns {@code null}).
+         */
+        Node conditional(Node condition, int questionPosition) {
+            Node yes = branch(true, questionPosition);
+            if (accept(":")) {
+                Node no = branch(false, questionPosition);
+                return nullableNode(e -> truth(condition.run(e)) ? yes.runNullable(e) : no.runNullable(e), condition, yes, no);
+            }
+            if (!isExpressionBoundary() && !isExpressionContinuation()) {
+                // Nothing can follow the true branch here, so the author meant a `:` and forgot it.
+                // (`??` and `=` have a lower precedence than `?` and legally continue the expression,
+                // which is why those are excluded rather than reported: `a ? b ?? c` is `(a ? b) ?? c`
+                // in the reference too.)
+                throw syntax("Expected ':' after the true branch of '?:' opened at character "
+                        + questionPosition + ", found '" + token + "'", position);
+            }
+            return nullableNode(e -> truth(condition.run(e)) ? yes.runNullable(e) : MolangValue.missing(), condition, yes);
+        }
+        /** One conditional branch: parsed at {@link #TERNARY_PRECEDENCE}, never empty when it is a block. */
+        Node branch(boolean isTrue, int questionPosition) {
+            if (isExpressionBoundary()) {
+                throw syntax("Expected an expression for the " + (isTrue ? "true" : "false")
+                        + " branch of '?:' opened at character " + questionPosition + ", found '"
+                        + (token.isEmpty() ? "end of input" : token) + "'", position);
+            }
+            Node value = expression(TERNARY_PRECEDENCE);
+            if (value == lastBlockNode && lastBlockEmpty) {
+                throw syntax("Empty block: the " + (isTrue ? "true" : "false") + " branch of '?:' opened at character "
+                        + questionPosition + " must contain at least one statement", lastBlockStart);
+            }
+            return value;
+        }
+        /** True where an expression may legally end: a statement separator, a delimiter, or the end. */
+        boolean isExpressionBoundary() {
+            return token.isEmpty() || token.equals(";") || token.equals("}")
+                    || token.equals(")") || token.equals(",") || token.equals("]") || token.equals(":");
+        }
+        /** True where the Pratt loop can keep consuming the same expression. */
+        boolean isExpressionContinuation() {
+            return precedence(token) >= 0 || token.equals(".") || token.equals("..");
         }
         Node primary() {
             if (accept("(")) {
@@ -351,11 +530,7 @@ public final class MolangProgram {
                 require(")");
                 return result;
             }
-            if (accept("{")) {
-                Node result = sequence("}");
-                require("}");
-                return result;
-            }
+            if (token.equals("{")) return blockLiteral();
             if (token.equals("-") || token.equals("+") || token.equals("!")) {
                 String op = token;
                 next();
@@ -702,6 +877,34 @@ public final class MolangProgram {
         for (int i = 0; i < args.length; i++) values[i] = args[i].run(e);
         return values;
     }
+    /**
+     * Operator precedence on a scale that keeps the reference runtime's ordering and relative gaps.
+     *
+     * <p>The reference numbers each operator in {@code BinaryExpression.Op}
+     * ({@code BinaryExpression.java:117-132}); this table is the same ordering compressed to small
+     * integers, and {@code ?}/{@code :} sits exactly where {@code PRECEDENCE_QUES = 1400}
+     * ({@code MolangParserImpl.java:43}) puts it: below {@code ||} and above {@code ??}. The two
+     * tables are compared in {@code MolangBlockTernaryTest#precedenceOrderMatchesTheReferenceRuntime}.
+     *
+     * <pre>
+     * reference                                      here
+     * ASSIGN                 1    (BinaryExpression:129)    =            1
+     * NULL_COALESCE       1200    (BinaryExpression:128)    ??           2
+     * CONDITIONAL/QUES    1400    (BinaryExpression:130,    ? :          3
+     *                              MolangParserImpl:43)
+     * OR                  1600    (BinaryExpression:118)    ||           4
+     * AND                 1800    (BinaryExpression:117)    &amp;&amp;           5
+     * EQ, NEQ             2000    (BinaryExpression:131-132) == !=       6
+     * LT, LTE, GT, GTE    2200    (BinaryExpression:119-122) &lt; &lt;= &gt; &gt;=  7
+     * ADD, SUB            2400    (BinaryExpression:123-124) + -          8
+     * MUL, DIV            2600    (BinaryExpression:125-126) * / %        9
+     * ARROW               3000    (BinaryExpression:127)    (unsupported here)
+     * </pre>
+     *
+     * <p>{@code %} is an SPM extension with no reference operator and shares the MUL level; {@code ->}
+     * stays rejected with {@code UNSUPPORTED}. Unary {@code -}/{@code +}/{@code !} bind at 10, above
+     * every binary operator.
+     */
     private static int precedence(String operator) {
         return switch (operator) {
             case "=" -> 1;
