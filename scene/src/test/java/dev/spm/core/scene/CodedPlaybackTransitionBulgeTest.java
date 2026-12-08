@@ -347,12 +347,16 @@ class CodedPlaybackTransitionBulgeTest {
     /**
      * Characterises {@link PoseRotation#blend}: it is a quaternion nlerp with a shortest-arc sign flip,
      * then a canonical ZYX re-decomposition - not a per-axis shortest-path wrap (that is {@code axes}).
-     * The re-decomposition is why a delta with {@code |pitch| > PI/2} comes back on the flipped branch,
-     * which the linear {@code bind + delta} convention cannot survive. This test pins the current
-     * behaviour so a later fix has to change it deliberately.
+     *
+     * <p>The re-decomposition returns the flipped branch for {@code |pitch| > PI/2}. That branch is the
+     * same rotation but not the same component triple, so the linear {@code bind + delta} convention
+     * cannot survive it: the second case below used to come back as
+     * {@code [PI, PI-2.0, PI]} for two identical inputs. {@code blend} now picks the branch nearest the
+     * start components, so the identical-input case returns its input, and only the single-axis
+     * linear midpoint (which never reaches the branch flip) is left as a cross-fade invariant.</p>
      */
     @Test
-    void characterizesTheEulerBranchFlipInsideTheQuaternionBlend() {
+    void characterizesTheEulerBranchAlignmentInsideTheQuaternionBlend() {
         float[] out = new float[3];
         PoseRotation.blend(new float[]{0.7f, 0f, 0f}, new float[]{0.6f, 0f, 0f}, 0, 0.5, out);
         System.out.println("[blend] (0.7,0,0)->(0.6,0,0) at 0.5 = " + java.util.Arrays.toString(out));
@@ -362,9 +366,9 @@ class CodedPlaybackTransitionBulgeTest {
 
         PoseRotation.blend(new float[]{0f, 2.0f, 0f}, new float[]{0f, 2.0f, 0f}, 0, 0.5, out);
         System.out.println("[blend] identical (0,2.0,0) at 0.5 = " + java.util.Arrays.toString(out));
-        assertEquals((float) Math.PI, out[0], 1e-5f, "identical inputs are not returned identically");
-        assertEquals((float) (Math.PI - 2.0), out[1], 1e-5f);
-        assertEquals((float) Math.PI, out[2], 1e-5f);
+        assertEquals(0f, out[0], 1e-5f, "identical inputs must come back on the branch they started on");
+        assertEquals(2.0f, out[1], 1e-5f);
+        assertEquals(0f, out[2], 1e-5f);
     }
     private static void assertInside(List<Double> frames, double from, double to, long switchStep, String observed) {
         double low = Math.min(from, to);
