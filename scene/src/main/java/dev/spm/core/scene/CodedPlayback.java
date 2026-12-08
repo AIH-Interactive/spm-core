@@ -119,16 +119,7 @@ final class CodedPlayback implements CodedControl {
     @Override public void select(String name,CodedLoopMode override) {
         if(selected.equals(name)&&mode==override)return;
         selected=name;mode=override;
-        if (anchorSource != null) {
-            float[][] anchor = anchorSource.relativeAnchorArrays();
-            transFromRot = anchor[0];
-            transFromPos = anchor[1];
-            transFromScale = anchor[2];
-        } else {
-            transFromRot = library.identityZero();
-            transFromPos = library.identityZero();
-            transFromScale = library.identityOne();
-        }
+        captureTransitionSource();
         clip=library.names().contains(name)?library.clip(name):null;
         startStep=pulseStep;endingProgress=0;changed=true;phase=Phase.IDLE;finished=true;
         if(clip!=null&&override!=CodedLoopMode.CLIP_DEFAULT)clip=new PoseAnimationLibrary.Clip(clip.name(),clip.duration(),
@@ -136,9 +127,52 @@ final class CodedPlayback implements CodedControl {
                 clip.blendWeight(),clip.startDelay(),clip.loopDelay(),clip.animTimeUpdate(),clip.overridePrevious(),clip.bones(),clip.events());
     }
     @Override public void transition(double ticks) {if(Double.isFinite(ticks)&&ticks>=0)transitionTicks=ticks;}
+    /**
+     * From-pose of the beginning transition is what THIS member published on the previous pulse, never
+     * the whole published pose: CodedPoseMixer.mix re-applies every other layer on top of this member, so
+     * a published-pose anchor makes those layers count twice for the whole transition (measured +0.5 rad
+     * arm bulge, and +1.2 rad when two slots transition at once).
+     *
+     * <p>Channels this member never drove keep the published value for a non-additive slot (a takeover
+     * still starts where the eye is) and start from neutral for an additive slot (a correct additive
+     * fade-in). The snapshot is member-private and immutable after this call, which is what the
+     * "public arrays are immutable snapshots" rule requires; the old code borrowed the mixer's mutable
+     * per-pulse cache.</p>
+     */
+    private void captureTransitionSource() {
+        int bones=contribRot.length/3;
+        float[] rot=new float[contribRot.length],pos=new float[contribRot.length],scale=new float[contribRot.length];
+        Arrays.fill(scale,1f);
+        boolean[] ownRot=new boolean[bones],ownPos=new boolean[bones],ownScale=new boolean[bones];
+        if(sparse!=null){
+            for(int k=0;k<sparse.boneIndices.length;k++){
+                int bone=sparse.boneIndices[k],o=bone*3,ks=k*3;byte ch=sparse.channels[k];
+                if((ch&PoseAnimationLibrary.SparseSample.HAS_ROT)!=0){ownRot[bone]=true;rot[o]=sparse.rotations[ks];rot[o+1]=sparse.rotations[ks+1];rot[o+2]=sparse.rotations[ks+2];}
+                if((ch&PoseAnimationLibrary.SparseSample.HAS_POS)!=0){ownPos[bone]=true;pos[o]=sparse.translations[ks];pos[o+1]=sparse.translations[ks+1];pos[o+2]=sparse.translations[ks+2];}
+                if((ch&PoseAnimationLibrary.SparseSample.HAS_SCALE)!=0){ownScale[bone]=true;scale[o]=sparse.scales[ks];scale[o+1]=sparse.scales[ks+1];scale[o+2]=sparse.scales[ks+2];}
+            }
+        } else {
+            for(int bone=0;bone<bones;bone++){
+                int o=bone*3;
+                if(mask[o]){ownRot[bone]=true;rot[o]=contribRot[o];rot[o+1]=contribRot[o+1];rot[o+2]=contribRot[o+2];}
+                if(mask[o+1]){ownPos[bone]=true;pos[o]=contribPos[o];pos[o+1]=contribPos[o+1];pos[o+2]=contribPos[o+2];}
+                if(mask[o+2]){ownScale[bone]=true;scale[o]=contribScale[o];scale[o+1]=contribScale[o+1];scale[o+2]=contribScale[o+2];}
+            }
+        }
+        if(anchorSource!=null&&!additive){
+            float[][] visible=anchorSource.relativeAnchorArrays();
+            for(int bone=0;bone<bones;bone++){
+                int o=bone*3;
+                if(!ownRot[bone]){rot[o]=visible[0][o];rot[o+1]=visible[0][o+1];rot[o+2]=visible[0][o+2];}
+                if(!ownPos[bone]){pos[o]=visible[1][o];pos[o+1]=visible[1][o+1];pos[o+2]=visible[1][o+2];}
+                if(!ownScale[bone]){scale[o]=visible[2][o];scale[o+1]=visible[2][o+1];scale[o+2]=visible[2][o+2];}
+            }
+        }
+        transFromRot=rot;transFromPos=pos;transFromScale=scale;
+    }
     @Override public void resetPlayback() {selected="";clip=null;changed=true;phase=Phase.IDLE;finished=true;localTime=0;}
     @Override public void reload() {selected="";}
-    private void stop(long step) {phase=Phase.ENDING;endingStep=step;transFromSparse=sparse;transFromRot=contribRot;transFromPos=contribPos;transFromScale=contribScale;finished=true;}
+    private void stop(long step) {phase=Phase.ENDING;endingStep=step;transFromSparse=sparse;transFromRot=contribRot.clone();transFromPos=contribPos.clone();transFromScale=contribScale.clone();finished=true;}
     void sample(long step,CodedPlayDecision decision,MolangContext context,int bones,boolean emit) {
         if(decision==CodedPlayDecision.STOP) {
             Phase previous=phase;
