@@ -100,7 +100,8 @@ public final class PoseAnimationLibrary {
             boolean hasEvents,
             boolean overridePrevious) { }
     record Clip(String name, double duration, Loop loop, Scalar blendWeight, Scalar startDelay, Scalar loopDelay,
-                Scalar animTimeUpdate, boolean overridePrevious, List<BoneTracks> bones, List<Event> events) {
+                Scalar animTimeUpdate, boolean overridePrevious, List<BoneTracks> bones, List<Event> events,
+                int timelineInstructions) {
         /**
          * The authored sampling time after {@code anim_time_update}, or {@code localTime} unchanged.
          *
@@ -507,7 +508,9 @@ public final class PoseAnimationLibrary {
             Scalar animTimeUpdate=value.values().containsKey("anim_time_update")?scalar(value.values().get("anim_time_update")):null;
             JsonValue override=value.values().get("override_previous_animation");
             if (override!=null && !(override instanceof JsonBoolean)) throw invalid("override_previous_animation must be boolean");
-            return new Clip(name,duration,loop,weight,startDelay,loopDelay,animTimeUpdate,override instanceof JsonBoolean bool && bool.value(),List.copyOf(bones),List.copyOf(events));
+            int timelineInstructions=0;
+            for (Event event:events) timelineInstructions+=event.instructions().size();
+            return new Clip(name,duration,loop,weight,startDelay,loopDelay,animTimeUpdate,override instanceof JsonBoolean bool && bool.value(),List.copyOf(bones),List.copyOf(events),timelineInstructions);
         }
         void countEvent() { if (++totalEvents>65536) throw limit("At most 65536 animation events"); }
         Loop loop(JsonValue value) {

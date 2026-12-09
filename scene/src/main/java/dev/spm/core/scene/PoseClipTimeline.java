@@ -5,6 +5,8 @@ import java.util.Map;
 
 /** Shared typed-clip instructions and effects; scripts execute only in the frame's candidate context. */
 final class PoseClipTimeline {
+    /** One 60 Hz animation step in seconds: the threshold below which a looping clip is a per-step script. */
+    static final double STEP_SECONDS=1.0/60.0;
     private PoseClipTimeline() { }
     static void range(PoseAnimationLibrary.Clip clip,double start,double end,boolean initial,long step,
                       MolangContext context,List<EffectTimeline.Pending> effects) {
@@ -23,23 +25,62 @@ final class PoseClipTimeline {
     static void append(PoseAnimationLibrary.Clip clip,double start,double end,boolean initial,long step,
                        MolangContext context,List<EffectTimeline.Pending> effects) {
         if(clip==null || clip.events().isEmpty()) return;
+        List<PoseAnimationLibrary.Event> events=clip.events();
         boolean looping=clip.loop()==PoseAnimationLibrary.Loop.LOOP && Double.isFinite(clip.duration());
+        if(looping && !initial && clip.duration()<STEP_SECONDS) {
+            // A looping clip shorter than one 60 Hz step is a per-step script (YSM ribbon/cloth physics:
+            // animation_length 0.01, one authored pass split over a couple of events). A step covers more
+            // than one of its cycles, and every cycle is identical by construction, so running the whole
+            // authored pass once is both sufficient and correct — whereas the ordinary window walk below
+            // integrates the same state update 1.67x (measured on 火花 v1.0: 150 531-step frames).
+            int divisor=TimelineBudget.divisorFor(clip.timelineInstructions());
+            if(divisor>1 && Math.floorMod(step,divisor)!=0) {
+                // Dropped on purpose and never replayed (see TimelineBudget): the script is a simulation
+                // step, not an authored event, so nothing is lost by not running this one.
+                context.budget().step();
+                return;
+            }
+            // The cycle the step ends in. Every event of that cycle runs, including the ones whose time is
+            // later inside the cycle: for a script this short, "later inside this cycle" is under 10 ms
+            // away, and skipping them would drop the body of the script (火花: 10 026 of 10 938 statements)
+            // for good instead of delaying it.
+            long cycle=Math.max(0L,(long)Math.floor(end/clip.duration()));
+            dispatchCycle(clip,events,cycle,step,context,effects,true,0,0,initial);
+            return;
+        }
         long first=looping?Math.max(0,(long)Math.floor(start/clip.duration())-1):0;
         long last=looping?Math.addExact((long)Math.floor(end/clip.duration()),1):0;
-        int dispatched=0;
         for(long cycle=first;cycle<=last;cycle++) {
             context.budget().step();
-            for(var event:clip.events()) {
-                context.budget().step();
-                double occurrence=(looping?cycle*clip.duration():0)+event.time();
+            dispatchCycle(clip,events,cycle,step,context,effects,false,start,end,initial);
+        }
+    }
+
+    /**
+     * Runs one cycle of a clip's timeline.
+     *
+     * @param whole when {@code true} (a per-step script cycle) every event of the cycle runs;
+     *              otherwise only the events whose occurrence lands inside {@code (start, end]}
+     */
+    private static void dispatchCycle(PoseAnimationLibrary.Clip clip,List<PoseAnimationLibrary.Event> events,
+                                      long cycle,long step,MolangContext context,
+                                      List<EffectTimeline.Pending> effects,boolean whole,
+                                      double start,double end,boolean initial) {
+        double duration=clip.duration();
+        boolean looping=clip.loop()==PoseAnimationLibrary.Loop.LOOP && Double.isFinite(duration);
+        int dispatched=0;
+        for(var event:events) {
+            context.budget().step();
+            double occurrence=(looping?cycle*duration:0)+event.time();
+            if(!whole) {
                 double epsilon=4*Math.max(Math.ulp(occurrence),Math.max(Math.ulp(start),Math.ulp(end)));
                 if(!(initial?occurrence==0:occurrence>start+epsilon && occurrence<=end+epsilon)) continue;
-                if(++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
-                MolangContext local=context.overlay(Map.of("anim_time",event.time(),"life_time",step/60.0,"delta_time",1.0/60));
-                for(var instruction:event.instructions()) { context.budget().step(); instruction.evaluate(local); }
-                if(event.sound()!=null) sound(event.sound(),step,effects);
-                if(event.particle()!=null) particle(event.particle(),event.particleLocator(),step,effects);
             }
+            if(++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
+            MolangContext local=context.overlay(Map.of("anim_time",event.time(),"life_time",step/60.0,"delta_time",1.0/60));
+            for(var instruction:event.instructions()) { context.budget().step(); instruction.evaluate(local); }
+            if(event.sound()!=null) sound(event.sound(),step,effects);
+            if(event.particle()!=null) particle(event.particle(),event.particleLocator(),step,effects);
         }
     }
     static void sound(String resource,long step,List<EffectTimeline.Pending> effects) {

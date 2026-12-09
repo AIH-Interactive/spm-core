@@ -124,7 +124,7 @@ final class CodedPlayback implements CodedControl {
         startStep=pulseStep;endingProgress=0;changed=true;phase=Phase.IDLE;finished=true;
         if(clip!=null&&override!=CodedLoopMode.CLIP_DEFAULT)clip=new PoseAnimationLibrary.Clip(clip.name(),clip.duration(),
                 switch(override){case LOOP->PoseAnimationLibrary.Loop.LOOP;case PLAY_ONCE->PoseAnimationLibrary.Loop.ONCE;case HOLD_ON_LAST_FRAME->PoseAnimationLibrary.Loop.HOLD;default->clip.loop();},
-                clip.blendWeight(),clip.startDelay(),clip.loopDelay(),clip.animTimeUpdate(),clip.overridePrevious(),clip.bones(),clip.events());
+                clip.blendWeight(),clip.startDelay(),clip.loopDelay(),clip.animTimeUpdate(),clip.overridePrevious(),clip.bones(),clip.events(),clip.timelineInstructions());
     }
     @Override public void transition(double ticks) {if(Double.isFinite(ticks)&&ticks>=0)transitionTicks=ticks;}
     /**
@@ -221,6 +221,13 @@ final class CodedPlayback implements CodedControl {
                 if(!initial && duration<(1.0/60.0) && stepDelta<=(1.0/60.0)+1e-9 && after>before) {
                     // Sub-frame-period looping clips (e.g. 0.01s Blockbench physics ticks) fire once per 60Hz step,
                     // matching legacy YSM instead of bursting 1-2x per step with zero-delta duplicate passes.
+                    int divisor=TimelineBudget.divisorFor(clip.timelineInstructions());
+                    if(divisor>1 && Math.floorMod(step,divisor)!=0) {
+                        // Same policy as the JSON slot path (see TimelineBudget): the script is a
+                        // simulation step, so a skipped cycle is dropped rather than replayed.
+                        context.resetAnimationContext();
+                        context.budget().step();
+                    } else {
                     double prevLocal=previousRunning-before*duration;
                     double nextLocal=running-after*duration;
                     if(emitNow) {
@@ -231,6 +238,7 @@ final class CodedPlayback implements CodedControl {
                         if(scanEnd>0) PoseClipTimeline.range(clip,0,scanEnd,false,step,context,pending);
                     } else {
                         context.resetAnimationContext();
+                    }
                     }
                 } else {
                     double lower=initial?0:previousRunning-before*duration;

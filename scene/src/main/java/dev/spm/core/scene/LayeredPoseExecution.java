@@ -149,6 +149,16 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
         float[] pos = new float[boneIndices.length * 3];
         float[] scale = new float[boneIndices.length * 3];
         int used = 0;
+        // A YSM state may list the same clip twice (two weight expressions over one curve set). The
+        // raw sample is a pure function of (clip, sampling time, driven/finished flags, variables), so
+        // the second listing can reuse the first result instead of re-running every keyframe
+        // expression; weights are still applied per listing below, which is what makes it identical.
+        PoseAnimationLibrary.Clip[] cachedClip = null;
+        double[] cachedTime = null;
+        boolean[] cachedDriven = null;
+        boolean[] cachedFinished = null;
+        PoseAnimationLibrary.SparseSample[] cachedSample = null;
+        int cachedCount = 0;
 
         for (var animation : clips) {
             context.budget().step();
@@ -157,12 +167,40 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             var clip = library.clip(animation.clip().name());
             var playback = playbacks.get(animation.slot());
             double time = playback == null ? clip.localTime(elapsed) : playback.localTime();
+            boolean finishedNow = finished(animation, elapsed);
             var local = context.overlayKnown(Map.of("anim_time", time,
-                    "animation_finished", finished(animation, elapsed) ? 1.0 : 0.0));
+                    "animation_finished", finishedNow ? 1.0 : 0.0));
             boolean driven = playback == null
                     ? clip.loop() != PoseAnimationLibrary.Loop.ONCE || elapsed <= clip.duration()
                     : playback.driven(elapsed);
-            var sp = library.sampleSparse(clip, time, local, driven);
+            PoseAnimationLibrary.SparseSample sp = null;
+            if (cachedClip != null) {
+                for (int c = 0; c < cachedCount; c++) {
+                    if (cachedClip[c] == clip && cachedDriven[c] == driven && cachedFinished[c] == finishedNow
+                            && Double.compare(cachedTime[c], time) == 0) {
+                        sp = cachedSample[c];
+                        break;
+                    }
+                }
+            }
+            if (sp == null) {
+                sp = library.sampleSparse(clip, time, local, driven);
+                if (cachedClip == null) {
+                    cachedClip = new PoseAnimationLibrary.Clip[clips.size()];
+                    cachedTime = new double[clips.size()];
+                    cachedDriven = new boolean[clips.size()];
+                    cachedFinished = new boolean[clips.size()];
+                    cachedSample = new PoseAnimationLibrary.SparseSample[clips.size()];
+                }
+                if (cachedCount < cachedClip.length) {
+                    cachedClip[cachedCount] = clip;
+                    cachedTime[cachedCount] = time;
+                    cachedDriven[cachedCount] = driven;
+                    cachedFinished[cachedCount] = finishedNow;
+                    cachedSample[cachedCount] = sp;
+                    cachedCount++;
+                }
+            }
             int kCount = sp.count();
             if (kCount == 0) continue;
             boolean overridePrev = clip.overridePrevious();
