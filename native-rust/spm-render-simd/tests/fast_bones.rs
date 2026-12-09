@@ -219,7 +219,7 @@ fn a_moved_root_rewrites_records_without_any_parameter_change() {
         params[base + 8] = 1.0;
     }
     let mut out = vec![0_u8; skeleton.bone_count() * PACKED_BONE_STRIDE];
-    let mut root = IDENTITY_ROOT.clone();
+    let mut root = IDENTITY_ROOT;
     let translation_x = 48; // column-major: the translation is the last column, x at 3*16
 
     let evaluate = |root: &[f32; ROOT_FLOATS], out: &mut Vec<u8>| {
