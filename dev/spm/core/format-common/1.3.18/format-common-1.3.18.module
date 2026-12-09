@@ -1,0 +1,125 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-common",
+    "version": "1.3.18",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.18"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-common-1.3.18.jar",
+          "url": "format-common-1.3.18.jar",
+          "size": 32144,
+          "sha512": "b6d0d0a1565c2eec6cfec40667475aa93efc33f6c25c9c3caf58c860e944038dbdb26a8eaf94691bc96873594111afeb711cc26e82882506a12a83fb048afe73",
+          "sha256": "f21604d7dd83f61208930eff9c56b99f1e24ed6760f18e5288f273f3332245c8",
+          "sha1": "85fb52ffb5260d172a12d5d290c3e92845a8557b",
+          "md5": "e270d1c1bd6721dac0b5bcd849e5e427"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.google.code.gson",
+          "module": "gson",
+          "version": {
+            "requires": "2.10.1"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.18"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-common-1.3.18.jar",
+          "url": "format-common-1.3.18.jar",
+          "size": 32144,
+          "sha512": "b6d0d0a1565c2eec6cfec40667475aa93efc33f6c25c9c3caf58c860e944038dbdb26a8eaf94691bc96873594111afeb711cc26e82882506a12a83fb048afe73",
+          "sha256": "f21604d7dd83f61208930eff9c56b99f1e24ed6760f18e5288f273f3332245c8",
+          "sha1": "85fb52ffb5260d172a12d5d290c3e92845a8557b",
+          "md5": "e270d1c1bd6721dac0b5bcd849e5e427"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-common-1.3.18-sources.jar",
+          "url": "format-common-1.3.18-sources.jar",
+          "size": 13402,
+          "sha512": "7d74a1024326ca4d65c65bee2d8b4b1ffe8c6de2187343d56c68e88eaee4af23cd0895079f9278913c1a33be0092aa4804fa9684b6d644eebd057f6b27fb7fd3",
+          "sha256": "abf8abd0cca7024432ccd48f709c493efd633d4e5bf0b1c17ff68b88acae9884",
+          "sha1": "05acd76bad52d5f58f9a52bd3ad6cd3eba6697de",
+          "md5": "72073618e6ccd415b85b25931281d1ec"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-common-1.3.18-javadoc.jar",
+          "url": "format-common-1.3.18-javadoc.jar",
+          "size": 4184463,
+          "sha512": "2a518cb290933ee8fc0d58dc3cf175091089580d217c6f718f042bce972a367a0b47042899ddf142fda5ca9ff42cff98e557b2d4c2539b8b6838ea430c4fbe52",
+          "sha256": "1166779be00c570d7dad7df0087e2d63b53a400e15518cae1fb386fe035ee42c",
+          "sha1": "36921f41516a26fb28601f906c6d70923ca94399",
+          "md5": "64a4233be35e15979cc7790054c4ca2b"
+        }
+      ]
+    }
+  ]
+}
