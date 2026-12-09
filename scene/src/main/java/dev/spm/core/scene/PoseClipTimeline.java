@@ -17,7 +17,7 @@ final class PoseClipTimeline {
             if (!(initial?event.time()==0:event.time()>start+epsilon && event.time()<=end+epsilon)) continue;
             if (++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
             MolangContext local=context.overlay(Map.of("anim_time",event.time(),"life_time",step/60.0,"delta_time",1.0/60));
-            for (var instruction:event.instructions()) { context.budget().step(); instruction.evaluate(local); }
+            runInstructions(event.instructions(), local);
             if (event.sound()!=null) sound(event.sound(),step,effects);
             if (event.particle()!=null) particle(event.particle(),event.particleLocator(),step,effects);
         }
@@ -78,9 +78,25 @@ final class PoseClipTimeline {
             }
             if(++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
             MolangContext local=context.overlay(Map.of("anim_time",event.time(),"life_time",step/60.0,"delta_time",1.0/60));
-            for(var instruction:event.instructions()) { context.budget().step(); instruction.evaluate(local); }
+            runInstructions(event.instructions(), local);
             if(event.sound()!=null) sound(event.sound(),step,effects);
             if(event.particle()!=null) particle(event.particle(),event.particleLocator(),step,effects);
+        }
+    }
+    private static void runInstructions(List<MolangProgram> instructions, MolangContext local) {
+        int n = instructions.size();
+        if (n == 0) return;
+        ScriptBudget budget = local.budget();
+        int[] depth = budget.depthState();
+        budget.beginLease(depth);
+        try {
+            MolangProgram.Evaluation eval = MolangProgram.newEvaluation(local, depth);
+            for (int i = 0; i < n; i++) {
+                budget.stepFast(depth);
+                instructions.get(i).evaluateReused(eval);
+            }
+        } finally {
+            budget.endLease(depth);
         }
     }
     static void sound(String resource,long step,List<EffectTimeline.Pending> effects) {

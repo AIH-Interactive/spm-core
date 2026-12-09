@@ -9,8 +9,12 @@ import java.util.Objects;
 /** Immutable, bounded script values; absence is distinct from numeric zero. */
 public sealed interface MolangValue permits MolangValue.NumberValue, MolangValue.BooleanValue, MolangValue.TextValue,
         MolangValue.StructValue, MolangValue.RangeValue, MolangValue.Missing {
-    static NumberValue number(double value) { return new NumberValue(value); }
-    static BooleanValue bool(boolean value) { return new BooleanValue(value); }
+    static NumberValue number(double value) {
+        if (value == 0.0 && Double.doubleToRawLongBits(value) == 0L) return NumberValue.ZERO;
+        if (value == 1.0) return NumberValue.ONE;
+        return new NumberValue(value);
+    }
+    static BooleanValue bool(boolean value) { return value ? BooleanValue.TRUE : BooleanValue.FALSE; }
     static TextValue text(String value) { return new TextValue(value); }
     static StructValue struct(Map<String, MolangValue> fields) { return new StructValue(fields); }
     static Missing missing() { return Missing.INSTANCE; }
@@ -56,29 +60,60 @@ public sealed interface MolangValue permits MolangValue.NumberValue, MolangValue
         return this != Missing.INSTANCE;
     }
 
+    /** Fast path for a single-segment, already-lowercase field name (no dot). */
+    default MolangValue fieldLowercase(String key) {
+        if (!(this instanceof StructValue structure)) return Missing.INSTANCE;
+        Map<String, MolangValue> map = structure.fields();
+        if (map instanceof SmallFieldMap small) return small.getLowercase(key);
+        return map.getOrDefault(key, Missing.INSTANCE);
+    }
+
     /** Resolves a case-insensitive dotted property path without creating mutable state. */
     default MolangValue field(String path) {
         Objects.requireNonNull(path);
+        if (!(this instanceof StructValue structure)) return Missing.INSTANCE;
+        int dot = path.indexOf('.');
+        if (dot < 0) {
+            String key = isLowerCase(path) ? path : path.toLowerCase(Locale.ROOT);
+            Map<String, MolangValue> map = structure.fields();
+            if (map instanceof SmallFieldMap small) return small.getLowercase(key);
+            return map.getOrDefault(key, Missing.INSTANCE);
+        }
         MolangValue current = this;
-        String normalized = path.toLowerCase(Locale.ROOT);
+        String normalized = isLowerCase(path) ? path : path.toLowerCase(Locale.ROOT);
         int start = 0;
         while (true) {
-            if (!(current instanceof StructValue structure)) return Missing.INSTANCE;
+            if (!(current instanceof StructValue s)) return Missing.INSTANCE;
             int end = normalized.indexOf('.', start);
             String name = end < 0 ? normalized.substring(start) : normalized.substring(start, end);
-            current = structure.fields().getOrDefault(name, Missing.INSTANCE);
+            Map<String, MolangValue> map = s.fields();
+            current = map instanceof SmallFieldMap small ? small.getLowercase(name) : map.getOrDefault(name, Missing.INSTANCE);
             if (end < 0) return current;
             start = end + 1;
         }
     }
 
+    private static boolean isLowerCase(String s) {
+        for (int i = 0, n = s.length(); i < n; i++) {
+            char c = s.charAt(i);
+            if (c >= 'A' && c <= 'Z') return false;
+            if (c > 127 && Character.isUpperCase(c)) return false;
+        }
+        return true;
+    }
+
     record NumberValue(double value) implements MolangValue {
+        static final NumberValue ZERO = new NumberValue(0.0);
+        static final NumberValue ONE = new NumberValue(1.0);
         public NumberValue {
             if (!Double.isFinite(value)) throw new IllegalArgumentException("Molang numbers must be finite");
         }
     }
 
-    record BooleanValue(boolean value) implements MolangValue { }
+    record BooleanValue(boolean value) implements MolangValue {
+        static final BooleanValue TRUE = new BooleanValue(true);
+        static final BooleanValue FALSE = new BooleanValue(false);
+    }
 
     record TextValue(String value) implements MolangValue {
         public TextValue {
@@ -90,16 +125,51 @@ public sealed interface MolangValue permits MolangValue.NumberValue, MolangValue
     record StructValue(Map<String, MolangValue> fields) implements MolangValue {
         public StructValue {
             Objects.requireNonNull(fields);
-            if (fields.size() > 4096) throw new IllegalArgumentException("Molang structure exceeds 4096 fields");
-            Map<String, MolangValue> normalized = new HashMap<>();
-            fields.forEach((name, value) -> {
-                String key = Objects.requireNonNull(name).toLowerCase(Locale.ROOT);
-                if (normalized.putIfAbsent(key, Objects.requireNonNull(value)) != null) {
-                    throw new IllegalArgumentException("Duplicate case-insensitive Molang field: " + name);
+            if (fields instanceof SmallFieldMap) {
+                // Already immutable, lowercase-normalized, duplicate-free, depth/size validated.
+            } else {
+                int size = fields.size();
+                if (size > 4096) throw new IllegalArgumentException("Molang structure exceeds 4096 fields");
+                if (size == 0) {
+                    fields = Map.of();
+                } else if (size <= SmallFieldMap.MAX_SMALL_SIZE) {
+                    String[] keys = new String[size];
+                    MolangValue[] vals = new MolangValue[size];
+                    int idx = 0;
+                    boolean hasNested = false;
+                    for (var entry : fields.entrySet()) {
+                        String rawName = Objects.requireNonNull(entry.getKey());
+                        String key = isLowerCase(rawName) ? rawName : rawName.toLowerCase(Locale.ROOT);
+                        MolangValue val = Objects.requireNonNull(entry.getValue());
+                        for (int j = 0; j < idx; j++) {
+                            if (keys[j].equals(key)) {
+                                throw new IllegalArgumentException("Duplicate case-insensitive Molang field: " + rawName);
+                            }
+                        }
+                        keys[idx] = key;
+                        vals[idx] = val;
+                        idx++;
+                        if (val instanceof StructValue) hasNested = true;
+                    }
+                    SmallFieldMap small = SmallFieldMap.fromNormalized(keys, vals, !hasNested);
+                    if (hasNested) validateStructure(small);
+                    fields = small;
+                } else {
+                    Map<String, MolangValue> normalized = new HashMap<>(size * 2);
+                    boolean hasNested = false;
+                    for (var entry : fields.entrySet()) {
+                        String rawName = Objects.requireNonNull(entry.getKey());
+                        String key = isLowerCase(rawName) ? rawName : rawName.toLowerCase(Locale.ROOT);
+                        MolangValue val = Objects.requireNonNull(entry.getValue());
+                        if (normalized.putIfAbsent(key, val) != null) {
+                            throw new IllegalArgumentException("Duplicate case-insensitive Molang field: " + rawName);
+                        }
+                        if (val instanceof StructValue) hasNested = true;
+                    }
+                    if (hasNested) validateStructure(normalized);
+                    fields = Map.copyOf(normalized);
                 }
-            });
-            validateStructure(normalized);
-            fields = Map.copyOf(normalized);
+            }
         }
     }
 
