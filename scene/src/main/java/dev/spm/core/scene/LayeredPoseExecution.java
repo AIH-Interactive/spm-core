@@ -84,8 +84,8 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
     public boolean finished(ControllerRuntime.WeightedClip animation, double elapsed) {
         var clip = library.clip(animation.clip().name());
         var playback = playbacks.get(animation.slot());
-        return playback != null ? playback.finished(elapsed)
-                : clip.loop() != PoseAnimationLibrary.Loop.LOOP && elapsed >= clip.duration();
+        return playback != null ? playback.cycleFinished(elapsed)
+                : Double.isFinite(clip.duration()) && elapsed >= clip.duration();
     }
 
     @Override

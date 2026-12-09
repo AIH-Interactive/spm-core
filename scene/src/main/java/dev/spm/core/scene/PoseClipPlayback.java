@@ -26,6 +26,8 @@ final class PoseClipPlayback {
     boolean started() { return active; }
     double localTime() { return localTime; }
     boolean finished(double elapsed) { return clip.loop()!=PoseAnimationLibrary.Loop.LOOP && reached(elapsed,initialDelay+clip.duration()); }
+    /** Controller query semantics: a looping clip has finished once its first full cycle completes. */
+    boolean cycleFinished(double elapsed) { return Double.isFinite(clip.duration()) && reached(elapsed,initialDelay+clip.duration()); }
     boolean driven(double elapsed) {
         return active && (clip.loop()!=PoseAnimationLibrary.Loop.ONCE || reached(initialDelay+clip.duration(),elapsed));
     }

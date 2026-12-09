@@ -578,4 +578,29 @@ class CodedAnimationCollectionTest {
             assertEquals(0.0f, frame.pose().scales()[0], 1e-6f, "Hidden prop popped at step " + step);
         }
     }
+    @Test void layeredJsonControllerExitsLoopingStateWhenFirstCycleFinishes() {
+        var lib = library(obj("mine", obj("loop", true, "animation_length", 0.5,
+                "bones", obj("root", obj("position", List.of(0, 16, 0))))));
+        var json = obj("animation_controllers", obj("post_swing", obj(
+                "initial_state", "default",
+                "states", obj(
+                        "default", obj("transitions", List.of(obj("mining", "q.swing"))),
+                        "mining", obj("animations", List.of("mine"),
+                                "transitions", List.of(obj("default", "!q.swing && q.all_animations_finished")))))));
+        var decoded = PoseControllerDefinition.decode(json, "post_swing", lib, budget());
+        var owner = new CodedAnimationCollection(lib, BonePose.identity(1),
+                List.of(CodedControllerDefinition.hostDriven("player.post_swing", 0, false, decoded)), 60, 42);
+        var f0 = owner.evaluate(0, 0L, new SceneInputs(Map.of("swing", 0.0)), budget());
+        assertEquals("default", f0.controllers().get(0).selectedClip());
+        var f1 = owner.evaluate(1, 16_666_667L, new SceneInputs(Map.of("swing", 1.0)), budget());
+        assertEquals("mining", f1.controllers().get(0).selectedClip());
+        assertEquals(1.0f, f1.pose().translations()[1], 1e-6f);
+        var fMid = owner.evaluate(2, 250_000_000L, new SceneInputs(Map.of("swing", 0.0)), budget());
+        assertEquals("mining", fMid.controllers().get(0).selectedClip());
+        var fDone = owner.evaluate(3, 533_333_334L, new SceneInputs(Map.of("swing", 0.0)), budget());
+        assertEquals("default", fDone.controllers().get(0).selectedClip());
+        var fSettled = owner.evaluate(4, 700_000_000L, new SceneInputs(Map.of("swing", 0.0)), budget());
+        assertEquals("default", fSettled.controllers().get(0).selectedClip());
+        assertEquals(0.0f, fSettled.pose().translations()[1], 1e-6f);
+    }
 }

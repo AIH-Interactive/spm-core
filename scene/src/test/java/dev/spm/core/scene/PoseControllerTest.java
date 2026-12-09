@@ -169,4 +169,28 @@ class PoseControllerTest {
         assertEquals(1,historical.sample("a",2,new MolangContext(Map.of(),Map.of(),Map.of(),budget()),BonePose.identity(1)).translations()[1]);
         assertThrows(MolangException.class,()->PoseAnimationLibrary.decode(source,skeleton,budget()));
     }
+    @Test void loopingClipReportsFinishedAfterFirstCycleSoPostSwingCanExit() {
+        var library=library(obj("mine",obj("animation_length",0.5,"loop",true,"bones",obj("root",obj("position",obj("0",List.of(0,0,0),"0.5",List.of(0,16,0)))))));
+        var controller=controller(library,obj(
+                "default",obj("transitions",List.of(obj("mining","q.swing"))),
+                "mining",obj("animations",List.of("mine"),"transitions",List.of(obj("default","!q.swing && q.all_animations_finished")))));
+        frame(controller,0,0,Map.of());
+        assertEquals("default",controller.controllerSnapshot().state());
+        // Single swing enters mining
+        frame(controller,1,16_666_667L,Map.of("swing",1.0));
+        assertEquals("mining",controller.controllerSnapshot().state());
+        // Swing stops mid-cycle: must finish the first 0.5s cycle before exiting
+        frame(controller,2,250_000_000L,Map.of("swing",0.0));
+        assertEquals("mining",controller.controllerSnapshot().state());
+        // Once the first cycle finishes and swing is 0, controller exits back to default
+        frame(controller,3,533_333_334L,Map.of("swing",0.0));
+        assertEquals("default",controller.controllerSnapshot().state());
+        // Continuous swing stays looping across cycle boundary and exits as soon as released
+        frame(controller,4,550_000_000L,Map.of("swing",1.0));
+        assertEquals("mining",controller.controllerSnapshot().state());
+        frame(controller,5,1_200_000_000L,Map.of("swing",1.0));
+        assertEquals("mining",controller.controllerSnapshot().state());
+        frame(controller,6,1_216_666_667L,Map.of("swing",0.0));
+        assertEquals("default",controller.controllerSnapshot().state());
+    }
 }

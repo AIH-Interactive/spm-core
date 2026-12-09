@@ -26,7 +26,7 @@ final class ControllerRuntime<P> {
         default ControllerDefinition.State blendDeclaration(String source,String target,ControllerDefinition.State sourceState,ControllerDefinition.State targetState) {
             return targetState;
         }
-        default boolean finished(WeightedClip animation,double elapsed) { return !animation.clip.looping() && elapsed>=animation.clip.durationSeconds(); }
+        default boolean finished(WeightedClip animation,double elapsed) { return Double.isFinite(animation.clip.durationSeconds()) && elapsed>=animation.clip.durationSeconds(); }
         default void emit(WeightedClip animation,double start,double end,boolean initial,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
             if (animation.weight>0) EffectTimeline.append(animation.clip,start,end,initial,step,effects,context.budget());
         }

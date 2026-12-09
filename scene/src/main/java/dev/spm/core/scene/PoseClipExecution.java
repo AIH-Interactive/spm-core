@@ -60,7 +60,7 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
     @Override public boolean traverseInitialEmptyStates() { return true; }
     @Override public boolean finished(ControllerRuntime.WeightedClip animation,double elapsed) {
         var clip=library.clip(animation.clip().name()); var playback=playbacks.get(animation.slot());
-        return playback!=null?playback.finished(elapsed):clip.loop()!=PoseAnimationLibrary.Loop.LOOP && elapsed>=clip.duration();
+        return playback!=null?playback.cycleFinished(elapsed):Double.isFinite(clip.duration()) && elapsed>=clip.duration();
     }
     @Override public void emit(ControllerRuntime.WeightedClip animation,double start,double end,boolean initial,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
         var clip=library.clip(animation.clip().name()); var playback=playbacks.get(animation.slot());
