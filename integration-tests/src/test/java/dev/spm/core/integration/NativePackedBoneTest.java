@@ -298,6 +298,75 @@ class NativePackedBoneTest {
         }
     }
 
+    /**
+     * 根变换（相机 / 实体位移）是每帧都在变的输入，却不在骨骼局部参数里。
+     *
+     * <p>回归来源：Vulkan GPU 蒙皮路径在第三人称转动视角时上下分离 —— 腿和上半身各自停在
+     * 不同的根变换上。缓存一旦把「参数没变」当成「输出仍然正确」，只随相机变化的那部分
+     * 记录就永远不会重写。</p>
+     */
+    @Test
+    void a_root_change_rewrites_records_even_when_no_bone_param_moved() throws Exception {
+        load();
+        try (NativePackedBoneEvaluator evaluator = chain()) {
+            float[] params = params(3);
+            ByteBuffer out = direct(evaluator.packedBytes());
+            int flags = NativePackedBoneEvaluator.FLOAT_TAIL;
+            // Translation lands in the record's fourth column: 12, 13, 14.
+            int tx = 48;
+
+            evaluator.evaluate(IDENTITY_ROOT, params, out, flags, Isa.AUTO, true, PACKED_LIGHT);
+            float before = out.getFloat(tx);
+            assertEquals(0f, before, 1e-5f, "identity root must not translate the root bone");
+
+            float[] moved = IDENTITY_ROOT.clone();
+            moved[12] = 4f;
+            evaluator.evaluate(moved, params, out, flags, Isa.AUTO, true, PACKED_LIGHT);
+            assertEquals(4f, out.getFloat(tx), 1e-4f,
+                    "a moved root must be visible in the record even though no bone param changed");
+        }
+    }
+
+    /**
+     * 同一个失效路径在一部分骨骼真在动时的样子：只有脏骨骼被重写，其余骨骼保留旧的根变换，
+     * 模型因此沿骨骼链裂开（实机表现为腿与上半身分离）。
+     */
+    @Test
+    void a_root_change_reaches_bones_whose_params_did_not_move() throws Exception {
+        load();
+        try (NativePackedBoneEvaluator evaluator = chain()) {
+            float[] params = params(3);
+            ByteBuffer out = direct(evaluator.packedBytes());
+            int flags = NativePackedBoneEvaluator.FLOAT_TAIL;
+            int tx = 48;
+            int stride = NativePackedBoneEvaluator.PACKED_STRIDE;
+
+            evaluator.evaluate(IDENTITY_ROOT, params, out, flags, Isa.AUTO, true, PACKED_LIGHT);
+            float[] atIdentity = new float[3];
+            for (int bone = 0; bone < 3; bone++) {
+                atIdentity[bone] = out.getFloat(bone * stride + tx);
+            }
+
+            float[] moved = IDENTITY_ROOT.clone();
+            moved[12] = 4f;
+            evaluator.evaluate(moved, params, out, flags, Isa.AUTO, true, PACKED_LIGHT);
+            for (int bone = 0; bone < 3; bone++) {
+                assertEquals(atIdentity[bone] + 4f, out.getFloat(bone * stride + tx), 1e-4f,
+                        "bone " + bone + " must follow the moved root");
+            }
+
+            // A frame where only one bone is dirty (its locator flag flips): a sparse rewrite must
+            // not drop the root the other bones already carry.
+            float[] sparse = params.clone();
+            sparse[2 * NativePackedBoneEvaluator.PARAM_STRIDE + 11] = 1f;
+            evaluator.evaluate(moved, sparse, out, flags, Isa.AUTO, true, PACKED_LIGHT);
+            for (int bone = 0; bone < 3; bone++) {
+                assertEquals(atIdentity[bone] + 4f, out.getFloat(bone * stride + tx), 1e-4f,
+                        "bone " + bone + " must keep the moved root on a sparse frame");
+            }
+        }
+    }
+
     @Test
     void every_supported_tier_agrees_with_the_scalar_one() throws Exception {
         load();

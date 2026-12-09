@@ -200,6 +200,58 @@ fn read_i32(buffer: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes(buffer[offset..offset + 4].try_into().unwrap())
 }
 
+/// 根变换是一次求值里唯一不来自骨骼参数的输入，却乘进每一条记录。
+///
+/// 回归来源：Vulkan GPU 蒙皮路径在第三人称转动视角时腿与上半身分离 —— 视角只在根变换上变化，
+/// 局部参数没动的骨骼就停在上一帧的根变换上。缓存必须把根变换当成每帧都会变的输入。
+#[test]
+fn a_moved_root_rewrites_records_without_any_parameter_change() {
+    let parents = [-1_i32, 0, 1];
+    let pivots = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0];
+    let glow = [0_u8, 0, 0];
+    let skeleton = CompiledSkeleton::compile(&parents, &pivots, &glow).expect("skeleton");
+    let mut params = vec![0_f32; skeleton.bone_count() * BONE_PARAM_STRIDE];
+    for bone in 0..skeleton.bone_count() {
+        let base = bone * BONE_PARAM_STRIDE;
+        params[base + 3] = bone as f32;
+        params[base + 6] = 1.0;
+        params[base + 7] = 1.0;
+        params[base + 8] = 1.0;
+    }
+    let mut out = vec![0_u8; skeleton.bone_count() * PACKED_BONE_STRIDE];
+    let mut root = IDENTITY_ROOT.clone();
+    let translation_x = 48; // column-major: the translation is the last column, x at 3*16
+
+    let evaluate = |root: &[f32; ROOT_FLOATS], out: &mut Vec<u8>| {
+        let request = PackedRequest {
+            skeleton: &skeleton,
+            root,
+            params: &params,
+            layout: PackedLayout::FloatTail,
+            pass: BonePassFilter::All,
+            packed_light: 0x00F0_00F0,
+            full_bright_light: 0x00F0_00F0,
+            isa: Isa::Scalar,
+            persistent_output: true,
+            path: None,
+        };
+        // SAFETY: `out` is exactly `bone_count * 144` bytes, `params` is `bone_count * 12` floats,
+        // and `root` is 25 floats. Nothing aliases.
+        unsafe { evaluate_packed(&request, out.as_mut_ptr(), None) }.expect("evaluation");
+    };
+
+    evaluate(&root, &mut out);
+    assert_eq!(0.0, read_f32(&out, translation_x), "identity root");
+
+    root[12] = 4.0;
+    evaluate(&root, &mut out);
+    assert_eq!(
+        4.0,
+        read_f32(&out, translation_x),
+        "a persistent buffer must be rewritten when only the root moved"
+    );
+}
+
 /// Builds the reference `BoneInput` list from the same skeleton and parameters.
 fn reference_inputs(
     parents: &[i32],

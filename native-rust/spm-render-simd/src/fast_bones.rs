@@ -112,6 +112,16 @@ struct Scratch {
     cached_layout: u8,
     /// True once a frame has been written, so the first frame always rewrites everything.
     frame_valid: bool,
+    /// The root pose the current records were written with.
+    ///
+    /// The root is not part of any bone's local parameters, yet it multiplies into every record:
+    /// the camera turning and the entity moving change nothing but this. Leaving it out of the
+    /// invalidation test let a bone whose own parameters happened to be static keep the previous
+    /// root, so one rig ended up drawn at two different camera positions at once — in game, the
+    /// legs and the upper body separated while the player turned the view.
+    cached_root: [f32; ROOT_FLOATS],
+    /// True once [`Scratch::cached_root`] describes a written frame.
+    root_valid: bool,
     /// Output buffers that currently hold correct records for the mirrored parameters.
     ///
     /// `frame_valid` alone says "the records are up to date" without saying *which* buffer they are
@@ -178,6 +188,28 @@ impl Scratch {
     }
 
     /// Forgets every buffer, used when an input that shapes every record changed.
+    /// True when `root` is bit-identical to the pose the current records were written with.
+    ///
+    /// Bit comparison rather than `==` for the same reason `params_mirror` compares bytes: a
+    /// differing sign of zero or a NaN payload must read as "changed", never as "same".
+    fn root_matches(&self, root: &[f32]) -> bool {
+        self.root_valid
+            && root.len() >= ROOT_FLOATS
+            && self
+                .cached_root
+                .iter()
+                .zip(&root[..ROOT_FLOATS])
+                .all(|(cached, current)| cached.to_bits() == current.to_bits())
+    }
+
+    /// Records the root pose the frame that just ran was written with.
+    fn remember_root(&mut self, root: &[f32]) {
+        if root.len() >= ROOT_FLOATS {
+            self.cached_root.copy_from_slice(&root[..ROOT_FLOATS]);
+            self.root_valid = true;
+        }
+    }
+
     fn invalidate_outputs(&mut self) {
         self.valid_output_count = 0;
     }
@@ -1440,13 +1472,16 @@ unsafe fn evaluate_cached(
     out: *mut u8,
     isa: Isa,
 ) -> Result<PackedPath, Status> {
-    // An input that shapes every record changed, so no buffer can still be current.
+    // An input that shapes every record changed, so no buffer can still be current. The root pose
+    // belongs here even though it is not a per-bone parameter: it multiplies into every record, so
+    // a moved camera or entity invalidates all of them just as a pass or light change does.
+    let root_changed = !scratch.root_matches(request.root);
     let settings_changed = !scratch.frame_valid
         || scratch.cached_pass != request.pass as u8
         || scratch.cached_light != request.packed_light
         || scratch.cached_full_bright != request.full_bright_light
         || scratch.cached_layout != request.layout as u8;
-    if settings_changed {
+    if settings_changed || root_changed {
         scratch.invalidate_outputs();
     }
     let out_addr = out as usize;
@@ -1457,6 +1492,7 @@ unsafe fn evaluate_cached(
     // blanket "the records are current" flag would let the second buffer keep older records.
     let full_write = !request.persistent_output
         || settings_changed
+        || root_changed
         || !scratch.output_is_valid(out_addr, identity);
 
     // Fast path: if the whole parameter array is bit-identical to last frame's, nothing can have
@@ -1480,7 +1516,12 @@ unsafe fn evaluate_cached(
     // may answer for it. Without that, a pinned request would silently report the automatic choice
     // and a benchmark comparing the two kernels would be comparing nothing.
     let pinned = request.path.is_some();
-    if current == previous && !pinned {
+    // A moved root cannot take this shortcut even though the parameters are unchanged: the
+    // matrices this branch would rewrite records from are the cached world transforms, and those
+    // still carry the previous root. Composing them again is the whole work the root change asks
+    // for, so a root change has to fall through to the dirty path below (which sees every bone as
+    // dirty and takes the uncached kernel).
+    if current == previous && !pinned && !root_changed {
         if !full_write {
             // Nothing moved and the buffer is still valid: the frame is already correct.
             //
@@ -1500,6 +1541,7 @@ unsafe fn evaluate_cached(
         // SAFETY: `out` is valid for the whole buffer and `scratch` holds `n` bones of data.
         unsafe { write_records(skeleton, request, scratch, out, false) };
         scratch.mark_output(out_addr, identity);
+        scratch.remember_root(request.root);
         return Ok(PackedPath::Cached);
     }
 
@@ -1510,8 +1552,9 @@ unsafe fn evaluate_cached(
 
     let n = skeleton.bone_count();
     // A stale cache means every local matrix must be rebuilt, because the uncached kernel does not
-    // maintain `locals` at all. It is read and cleared here, where the rebuild actually happens.
-    let force_all = scratch.locals_stale;
+    // maintain `locals` at all. A moved root forces the same thing: every record has to be
+    // recomposed, not only the ones whose own parameters moved.
+    let force_all = scratch.locals_stale || root_changed;
     scratch.locals_stale = false;
     let (moved, reached) = detect_changes(skeleton, params, scratch, force_all);
     scratch.moved = moved;
@@ -1572,6 +1615,7 @@ unsafe fn evaluate_cached(
     // The uncached kernel already wrote every record while its matrices were in registers, so
     // there is nothing left to emit here. Either way this buffer now holds this frame's records.
     scratch.mark_output(out_addr, identity);
+    scratch.remember_root(request.root);
     Ok(path)
 }
 
