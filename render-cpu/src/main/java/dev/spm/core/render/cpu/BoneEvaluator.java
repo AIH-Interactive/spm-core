@@ -89,9 +89,15 @@ public final class BoneEvaluator {
             System.arraycopy(normal(world),0,normals,bone*9,9);
             visible[bone] = !ownHidden[bone];
             descendants[bone] = !childrenHidden[bone];
+            // Anchor in the PARENT frame: the bone own animated translation is deliberately excluded,
+            // matching YSM locator writer (translate(pivotX - animTx, pivotY + animTy, ...)). Reporting
+            // pivot + ownPosition makes every follower loop that closes over its own bone_pivot_abs
+            // unit-gain: the seeded offset never decays and the part parks far from the player.
+            float[] anchorBase = (localRoot || parent < 0) ? outer : matrices;
+            int anchorOffset = (localRoot || parent < 0) ? 0 : parent * 16;
             for (int row=0;row<3;row++) {
-                double coordinate=world[12+row];
-                for (int axis=0;axis<3;axis++) coordinate += (double)world[axis*4+row]*skeleton.pivot(bone,axis);
+                double coordinate=anchorBase[anchorOffset+12+row];
+                for (int axis=0;axis<3;axis++) coordinate += (double)anchorBase[anchorOffset+axis*4+row]*skeleton.pivot(bone,axis);
                 locators[v+row]=finite(coordinate);
             }
         }
