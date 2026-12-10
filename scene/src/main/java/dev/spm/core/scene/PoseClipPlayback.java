@@ -15,7 +15,7 @@ final class PoseClipPlayback {
 
     PoseClipPlayback(PoseAnimationLibrary.Clip clip,MolangContext context) {
         this.clip=clip;
-        initialDelay=delay(clip.startDelay(),context.overlay(Map.of("anim_time",0.0)));
+        initialDelay=delay(clip.startDelay(),context.overlayAnimTime(0.0));
         cycleStart=initialDelay;
     }
     private PoseClipPlayback(PoseClipPlayback source) {
@@ -50,7 +50,7 @@ final class PoseClipPlayback {
             localTime=end;
             if (clip.loop()!=PoseAnimationLibrary.Loop.LOOP || !Double.isFinite(clip.duration()) || !reached(elapsed,cycleEnd)) break;
             if (++cycles>4096) throw new MolangException(MolangException.Reason.CAPACITY,"At most 4096 animation loops per step");
-            double pause=delay(clip.loopDelay(),context.overlay(Map.of("anim_time",clip.duration())));
+            double pause=delay(clip.loopDelay(),context.overlayAnimTime(clip.duration()));
             cycleStart=MolangContext.finite(cycleEnd+pause); lower=cycleStart; needsStart=true;
         }
         previous=elapsed;

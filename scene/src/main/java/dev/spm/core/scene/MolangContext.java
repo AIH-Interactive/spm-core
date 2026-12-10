@@ -18,70 +18,17 @@ public final class MolangContext {
             "ctrl.hold_on_last_frame", MolangValue.number(12));
     private final Map<String, Double> queries;
     private final Map<String, Double> queryOverrides;
-    private final Map<String, MolangValue> variables;
-    private final DottedIndex variableDottedIndex;
+    private final double ovLifeTime;
+    private final double ovDeltaTime;
+    private final double ovAnimTime;
+    private final double ovAllAnimFinished;
+    private final double ovAnyAnimFinished;
+    private final double ovStateTime;
+    private final double ovAnimFinished;
+    final VarStore varStore;
     private final MolangBindings bindings;
     private final MolangPhysics physics;
     private final boolean effectsAllowed;
-
-    /**
-     * Secondary index of dotted flat keys inside a variable map ({@code prefix -> keys under prefix}).
-     *
-     * <p>Assigning a {@link MolangValue.StructValue} to {@code v.foo} must clear any flat dotted keys
-     * {@code v.foo.*} that would otherwise shadow the struct's fields. Scanning the whole variable table
-     * on every struct assignment is {@code O(N)} in the number of entity variables (1,300+ in heavy
-     * ribbon-physics packs) and turns a single 60 Hz step into >4,000,000 budget steps. This index
-     * makes struct assignment {@code O(1)} when no flat dotted children exist under that prefix, and
-     * {@code O(k)} in the exact number of shadowed children otherwise.</p>
-     */
-    private static final class DottedIndex {
-        private Map<String, java.util.Set<String>> byPrefix;
-
-        DottedIndex(Map<String, MolangValue> initial) {
-            for (String key : initial.keySet()) {
-                if (key.indexOf('.') >= 0) index(key);
-            }
-        }
-
-        void index(String key) {
-            if (byPrefix == null) byPrefix = new HashMap<>();
-            for (int dot = key.lastIndexOf('.'); dot >= 0; dot = key.lastIndexOf('.', dot - 1)) {
-                byPrefix.computeIfAbsent(key.substring(0, dot), k -> new java.util.HashSet<>()).add(key);
-            }
-        }
-
-        void unindex(String key) {
-            if (byPrefix == null) return;
-            for (int dot = key.lastIndexOf('.'); dot >= 0; dot = key.lastIndexOf('.', dot - 1)) {
-                String prefix = key.substring(0, dot);
-                var set = byPrefix.get(prefix);
-                if (set != null) {
-                    set.remove(key);
-                    if (set.isEmpty()) byPrefix.remove(prefix);
-                }
-            }
-        }
-
-        void removeChildren(String prefix, Map<String, MolangValue> values, ScriptBudget budget) {
-            if (byPrefix == null) return;
-            var children = byPrefix.remove(prefix);
-            if (children == null) return;
-            int prefixLen = prefix.length();
-            for (String child : children) {
-                budget.step();
-                values.remove(child);
-                for (int dot = child.lastIndexOf('.'); dot >= 0; dot = child.lastIndexOf('.', dot - 1)) {
-                    if (dot == prefixLen) continue;
-                    String other = child.substring(0, dot);
-                    var set = byPrefix.get(other);
-                    if (set != null) {
-                        set.remove(child);
-                        if (set.isEmpty()) byPrefix.remove(other);
-                    }
-                }
-            }
-        }
-    }
     private static final java.util.Set<String> EFFECTS=java.util.Set.of("ysm.sync","ysm.defer","ysm.play_sound","ysm.stop_sound","ysm.stop_all_sounds","ysm.particle","ysm.abs_particle","ysm.bone_color","ysm.bone_transparency","ysm.bone_glow","ctrl.set_animation","ctrl.set_beginning_transition_length","ctrl.reset","ctrl.indicate_reload");
     private static final java.util.Set<String> SOUND_RESULTS=java.util.Set.of("ysm.play_sound","ysm.stop_sound","ysm.stop_all_sounds");
     static void checkArity(String name,int count) {
@@ -101,7 +48,11 @@ public final class MolangContext {
         };
         if(!valid) throw new MolangException(MolangException.Reason.ARITY,"Wrong arity: "+name);
     }
+    static boolean isSuppressibleCall(String name) {
+        return EFFECTS.contains(name) || codedCommand(name);
+    }
     MolangValue suppressedEffect(String name) {
+        if (!name.isEmpty() && name.charAt(0) == 'q') return null;
         if(codedCommand(name))return codedControl==null?MolangValue.missing():null;
         if(name.equals("ysm.defer"))return null; // Deferred handlers are local simulation, not Host effects.
         if(name.equals("ysm.sync") && hookState.syncMode==SceneInputs.SyncMode.NONE)return MolangValue.missing();
@@ -138,8 +89,49 @@ public final class MolangContext {
     int boneScope() {return boneScope;}
     void boneScope(int value) {boneScope=value;}
     MolangContext memberScope(String name,Map<String,MolangValue> contextState,java.util.List<java.util.List<MolangValue>> deferred) {
-        MolangContext child=shareHooks(new MolangContext(queries,queryOverrides,variables,variableDottedIndex,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+        MolangContext child=shareHooks(new MolangContext(queries,queryOverrides,ovLifeTime,ovDeltaTime,ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
         child.controllerScope=name;child.contextVariables=contextState;child.hookState=new HookState(hookState.handlers,hookState.syncMode,deferred);child.hookState.phaseArguments=hookState.phaseArguments;return child;
+    }
+    MolangContext overlayMember(String name,Map<String,MolangValue> contextState,java.util.List<java.util.List<MolangValue>> deferred,
+                                double lifeTime,double deltaTime,double animTime,boolean finished) {
+        double lt = finite(lifeTime);
+        physics.advance(lt, budget);
+        double fin = finished ? 1.0 : 0.0;
+        MolangContext child=shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),finite(animTime),fin,fin,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+        child.controllerScope=name;child.contextVariables=contextState;child.hookState=new HookState(hookState.handlers,hookState.syncMode,deferred);child.hookState.phaseArguments=hookState.phaseArguments;return child;
+    }
+    MolangContext overlayStep(double lifeTime, double deltaTime) {
+        double lt = finite(lifeTime);
+        physics.advance(lt, budget);
+        return shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+    }
+    MolangContext overlayLifeTime(double lifeTime) {
+        double lt = finite(lifeTime);
+        physics.advance(lt, budget);
+        return shareHooks(new MolangContext(queries,queryOverrides,lt,ovDeltaTime,ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+    }
+    MolangContext overlayEvent(double animTime, double lifeTime, double deltaTime) {
+        double lt = finite(lifeTime);
+        physics.advance(lt, budget);
+        return shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),finite(animTime),ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+    }
+    MolangContext overlayAnimTime(double animTime) {
+        return shareHooks(new MolangContext(queries,queryOverrides,ovLifeTime,ovDeltaTime,finite(animTime),ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+    }
+    MolangContext overlayControllerState(double elapsed, boolean anyFinished, boolean allFinished) {
+        double el = finite(elapsed);
+        return shareHooks(new MolangContext(queries,queryOverrides,ovLifeTime,ovDeltaTime,el,allFinished ? 1.0 : 0.0,anyFinished ? 1.0 : 0.0,el,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+    }
+    MolangContext overlayAnimFinished(boolean finished) {
+        return shareHooks(new MolangContext(queries,queryOverrides,ovLifeTime,ovDeltaTime,ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,finished ? 1.0 : 0.0,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+    }
+    MolangContext overlayAnimTimeAndFinished(double animTime, boolean finished) {
+        return shareHooks(new MolangContext(queries,queryOverrides,ovLifeTime,ovDeltaTime,finite(animTime),ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,finished ? 1.0 : 0.0,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
+    }
+    MolangContext overlayPlayerStep(double animTime, double lifeTime, double deltaTime, boolean finished) {
+        double lt = finite(lifeTime);
+        physics.advance(lt, budget);
+        return shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),finite(animTime),ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,finished ? 1.0 : 0.0,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
     }
     MolangValue contextVariable(String name) {return contextVariables==null?parameter(name):lookup(contextVariables,name);}
     MolangValue contextVariableSimple(String name) {
@@ -166,18 +158,27 @@ public final class MolangContext {
     }
     public MolangContext(Map<String, Double> queries, Map<String, Double> variables,
                          Map<String, MolangProgram> functions, ScriptBudget budget, long randomSeed) {
-        this(boundedCopy(queries), typedNumeric(variables), functionCopy(functions), Map.of(), budget, new RandomState(randomSeed), MolangBindings.empty(), new MolangPhysics(),true,new java.util.ArrayList<>());
+        this(boundedCopy(queries), VarStore.fromNumericMap(variables), functionCopy(functions), Map.of(), budget, new RandomState(randomSeed), MolangBindings.empty(), new MolangPhysics(),true,new java.util.ArrayList<>());
     }
-    private MolangContext(Map<String, Double> queries, Map<String, MolangValue> variables,
+    private MolangContext(Map<String, Double> queries, VarStore varStore,
                           Map<String, MolangProgram> functions, Map<String, MolangValue> parameters, ScriptBudget budget, RandomState random, MolangBindings bindings, MolangPhysics physics,boolean effectsAllowed,java.util.List<PendingCall> pending) {
-        this(Collections.unmodifiableMap(queries), null, variables, new DottedIndex(variables), functions, parameters, null, budget, random, bindings, physics, effectsAllowed, pending);
+        this(Collections.unmodifiableMap(queries), null, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, varStore, functions, parameters, null, budget, random, bindings, physics, effectsAllowed, pending);
     }
-    private MolangContext(Map<String, Double> queries, Map<String, Double> queryOverrides, Map<String, MolangValue> variables, DottedIndex variableDottedIndex,
+    private MolangContext(Map<String, Double> queries, Map<String, Double> queryOverrides,
+                          double ovLifeTime, double ovDeltaTime, double ovAnimTime, double ovAllAnimFinished, double ovAnyAnimFinished,
+                          double ovStateTime, double ovAnimFinished,
+                          VarStore varStore,
                           Map<String, MolangProgram> functions, Map<String, MolangValue> parameters, MolangValue[] positionalArgs, ScriptBudget budget, RandomState random, MolangBindings bindings, MolangPhysics physics,boolean effectsAllowed,java.util.List<PendingCall> pending) {
         this.queries = queries;
         this.queryOverrides = queryOverrides;
-        this.variables = variables;
-        this.variableDottedIndex = variableDottedIndex;
+        this.ovLifeTime = ovLifeTime;
+        this.ovDeltaTime = ovDeltaTime;
+        this.ovAnimTime = ovAnimTime;
+        this.ovAllAnimFinished = ovAllAnimFinished;
+        this.ovAnyAnimFinished = ovAnyAnimFinished;
+        this.ovStateTime = ovStateTime;
+        this.ovAnimFinished = ovAnimFinished;
+        this.varStore = varStore;
         this.functions = functions;
         this.parameters = parameters;
         this.positionalArgs = positionalArgs;
@@ -186,62 +187,70 @@ public final class MolangContext {
         this.bindings=bindings; this.physics=physics; this.effectsAllowed=effectsAllowed; this.pending=pending;
     }
     public MolangContext child(Map<String, Double> childQueries) {
-        return shareHooks(new MolangContext(Collections.unmodifiableMap(boundedCopy(childQueries)), null, variables, variableDottedIndex, functions, parameters, positionalArgs, budget, random, bindings, physics,effectsAllowed,pending));
+        return shareHooks(new MolangContext(Collections.unmodifiableMap(boundedCopy(childQueries)), null, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, varStore, functions, parameters, positionalArgs, budget, random, bindings, physics,effectsAllowed,pending));
     }
     MolangContext overlay(Map<String, Double> overrides) {
-        Map<String, Double> normalized = numericCopy(overrides);
-        Double lifeTime = normalized.get("life_time");
-        if (lifeTime != null) physics.advance(lifeTime, budget);
-        Map<String, Double> nextOverrides;
-        if (queryOverrides == null) {
-            nextOverrides = normalized;
-        } else {
-            nextOverrides = new HashMap<>(queryOverrides.size() + normalized.size() + 2);
-            nextOverrides.putAll(queryOverrides);
-            nextOverrides.putAll(normalized);
-        }
-        return shareHooks(new MolangContext(queries, nextOverrides, variables, variableDottedIndex, functions, parameters, positionalArgs, budget, random, bindings, physics, effectsAllowed, pending));
+        return overlayKnown(numericCopy(overrides));
     }
     /** Fast overlay for internal callers passing already-lowercase finite double entries. */
     MolangContext overlayKnown(Map<String, Double> lowercaseOverrides) {
-        Double lifeTime = lowercaseOverrides.get("life_time");
-        if (lifeTime != null) physics.advance(finite(lifeTime), budget);
-        Map<String, Double> nextOverrides;
-        if (queryOverrides == null) {
-            nextOverrides = lowercaseOverrides;
-        } else {
-            nextOverrides = new HashMap<>(queryOverrides.size() + lowercaseOverrides.size() + 2);
-            nextOverrides.putAll(queryOverrides);
-            nextOverrides.putAll(lowercaseOverrides);
+        double lt = this.ovLifeTime;
+        double dt = this.ovDeltaTime;
+        double at = this.ovAnimTime;
+        double aaf = this.ovAllAnimFinished;
+        double anyf = this.ovAnyAnimFinished;
+        double st = this.ovStateTime;
+        double af = this.ovAnimFinished;
+        Map<String, Double> extra = null;
+        for (var entry : lowercaseOverrides.entrySet()) {
+            String k = entry.getKey();
+            double v = finite(entry.getValue());
+            switch (k) {
+                case "life_time" -> { lt = v; physics.advance(v, budget); }
+                case "delta_time" -> dt = v;
+                case "anim_time" -> at = v;
+                case "all_animations_finished" -> aaf = v;
+                case "any_animation_finished" -> anyf = v;
+                case "state_time" -> st = v;
+                case "animation_finished" -> af = v;
+                default -> {
+                    if (extra == null) {
+                        extra = queryOverrides == null
+                                ? new HashMap<>(Math.max(4, lowercaseOverrides.size() * 2))
+                                : new HashMap<>(queryOverrides.size() + lowercaseOverrides.size() + 2);
+                        if (queryOverrides != null) extra.putAll(queryOverrides);
+                    }
+                    extra.put(k, v);
+                }
+            }
         }
-        return shareHooks(new MolangContext(queries, nextOverrides, variables, variableDottedIndex, functions, parameters, positionalArgs, budget, random, bindings, physics, effectsAllowed, pending));
+        Map<String, Double> nextOverrides = extra != null ? extra : queryOverrides;
+        return shareHooks(new MolangContext(queries, nextOverrides, lt, dt, at, aaf, anyf, st, af, varStore, functions, parameters, positionalArgs, budget, random, bindings, physics, effectsAllowed, pending));
     }
     MolangContext sampling(Map<String,Double> overrides) {
         // Random-access library sampling has no persistent simulation clock.
-        var context=new MolangContext(queries,queryOverrides,variables,variableDottedIndex,functions,parameters,positionalArgs,budget,random,bindings,new MolangPhysics(),false,new java.util.ArrayList<>());
+        var context=new MolangContext(queries,queryOverrides,ovLifeTime,ovDeltaTime,ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,new MolangPhysics(),false,new java.util.ArrayList<>());
         return context.overlay(overrides);
     }
     MolangContext invocation(Map<String, MolangValue> arguments) {
-        return shareHooks(new MolangContext(queries, queryOverrides, variables, variableDottedIndex, functions,
+        return shareHooks(new MolangContext(queries, queryOverrides, ovLifeTime, ovDeltaTime, ovAnimTime, ovAllAnimFinished, ovAnyAnimFinished, ovStateTime, ovAnimFinished, varStore, functions,
                 Collections.unmodifiableMap(new HashMap<>(arguments)), null, budget, random, bindings, physics,effectsAllowed,pending));
     }
     MolangContext invocation(MolangValue[] positional) {
-        return shareHooks(new MolangContext(queries, queryOverrides, variables, variableDottedIndex, functions,
+        return shareHooks(new MolangContext(queries, queryOverrides, ovLifeTime, ovDeltaTime, ovAnimTime, ovAllAnimFinished, ovAnyAnimFinished, ovStateTime, ovAnimFinished, varStore, functions,
                 Map.of(), positional, budget, random, bindings, physics,effectsAllowed,pending));
     }
     public ScriptBudget budget() { return budget; }
     public Map<String, Double> variables() {
-        Map<String,Double> numeric=new HashMap<>(Math.max(4, variables.size() * 2));
-        variables.forEach((name,value)->numeric.put(name,value.number()));
-        return Map.copyOf(numeric);
+        return varStore.toNumericMap();
     }
-    public Map<String,MolangValue> typedVariables() { return Map.copyOf(variables); }
+    public Map<String,MolangValue> typedVariables() { return varStore.toTypedMap(); }
     public MolangContext(SceneInputs inputs,Map<String,MolangValue> variables,Map<String,MolangProgram> functions,ScriptBudget budget) {
-        this(inputs.queries(),typedCopy(variables),functionCopy(functions),Map.of(),budget,new RandomState(0),inputs.bindings(),new MolangPhysics(),inputs.effectsAllowed(),new java.util.ArrayList<>());
+        this(inputs.queries(),VarStore.fromTypedMap(variables),functionCopy(functions),Map.of(),budget,new RandomState(0),inputs.bindings(),new MolangPhysics(),inputs.effectsAllowed(),new java.util.ArrayList<>());
         hookState=new HookState(MolangHooks.empty(),inputs.syncMode());hookState.phaseArguments=inputs.hookArguments();
     }
     MolangContext(SceneInputs inputs,MolangState prior,Map<String,MolangProgram> functions,ScriptBudget budget,long seed) {
-        this(inputs.queries(),null,new HashMap<>(prior.variables),new DottedIndex(prior.variables),functions,Map.of(),null,budget,new RandomState(seed),inputs.bindings(),prior.physics.copy(),inputs.effectsAllowed(),new java.util.ArrayList<>());
+        this(inputs.queries(),null,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,prior.varStore.mutableCopy(),functions,Map.of(),null,budget,new RandomState(seed),inputs.bindings(),prior.physics.copy(),inputs.effectsAllowed(),new java.util.ArrayList<>());
         hookState=new HookState(MolangHooks.empty(),inputs.syncMode());hookState.phaseArguments=inputs.hookArguments();
     }
     MolangContext(SceneInputs inputs,MolangState prior,Map<String,MolangProgram> functions,ScriptBudget budget,long seed,MolangHooks hooks) {
@@ -269,21 +278,7 @@ public final class MolangContext {
             }
         } finally {deferredCount[0]-=hookState.deferred.size();hookState.deferred.clear();}
     }
-    MolangState snapshot() { return new MolangState(variables,physics); }
-    private static Map<String,MolangValue> typedNumeric(Map<String,Double> source) {
-        Map<String,MolangValue> result=new HashMap<>();
-        boundedCopy(source).forEach((key,value)->result.put(key,MolangValue.number(value)));
-        return result;
-    }
-    private static Map<String,MolangValue> typedCopy(Map<String,MolangValue> source) {
-        if(source.size()>4096) throw new IllegalArgumentException("At most 4096 variables");
-        Map<String,MolangValue> result=new HashMap<>();
-        source.forEach((key,value)-> {
-            if(result.putIfAbsent(Objects.requireNonNull(key).toLowerCase(Locale.ROOT),Objects.requireNonNull(value))!=null)
-                throw new IllegalArgumentException("Duplicate variable: "+key);
-        });
-        return result;
-    }
+    MolangState snapshot() { return new MolangState(varStore,physics); }
     long randomState() { return random.state; }
     private static final class RandomState {
         long state;
@@ -330,27 +325,89 @@ public final class MolangContext {
         }
         return result;
     }
+    private double lookupFastOverride(String name) {
+        int len = name.length();
+        if (len == 9) {
+            if (name.equals("life_time")) return ovLifeTime;
+            if (name.equals("anim_time")) return ovAnimTime;
+            return Double.NaN;
+        }
+        if (len == 10) {
+            if (name.equals("delta_time")) return ovDeltaTime;
+            if (name.equals("state_time")) return ovStateTime;
+            return Double.NaN;
+        }
+        if (len == 18 && name.equals("animation_finished")) return ovAnimFinished;
+        if (len == 23 && name.equals("all_animations_finished")) return ovAllAnimFinished;
+        if (len == 22 && name.equals("any_animation_finished")) return ovAnyAnimFinished;
+        return Double.NaN;
+    }
     private Double lookupQuery(String name) {
+        double fast = lookupFastOverride(name);
+        if (!Double.isNaN(fast)) return fast;
         if (queryOverrides != null) {
             Double override = queryOverrides.get(name);
             if (override != null) return override;
         }
         return queries.get(name);
     }
+    double queryNumber(String name) {
+        double fast = lookupFastOverride(name);
+        if (!Double.isNaN(fast)) return fast;
+        if (queryOverrides != null) {
+            Double override = queryOverrides.get(name);
+            if (override != null) return override;
+        }
+        Double direct = queries.get(name);
+        if (direct != null) return direct;
+        MolangValue typed = bindings.valueNormalized("query." + name);
+        return typed != MolangValue.Missing.INSTANCE ? typed.number() : 0.0;
+    }
     MolangValue query(String name) {
-        Double direct = lookupQuery(name);
+        double fast = lookupFastOverride(name);
+        if (!Double.isNaN(fast)) return MolangValue.number(fast);
+        if (queryOverrides != null) {
+            Double override = queryOverrides.get(name);
+            if (override != null) return MolangValue.number(override);
+        }
+        Double direct = queries.get(name);
         if (direct != null) return MolangValue.number(direct);
-        MolangValue typed=bindings.value("query."+name);
-        return typed!=MolangValue.missing()?typed:MolangValue.missing();
+        MolangValue typed=bindings.valueNormalized("query."+name);
+        return typed!=MolangValue.Missing.INSTANCE?typed:MolangValue.Missing.INSTANCE;
+    }
+    double boundNumber(String name) {
+        MolangValue constant = CTRL_CONSTANTS.get(name);
+        if (constant != null) return constant.number();
+        MolangValue typed = bindings.valueNormalized(name);
+        if (typed != MolangValue.Missing.INSTANCE) return typed.number();
+        Double direct = lookupQuery(name);
+        return direct != null ? direct : 0.0;
     }
     MolangValue boundValue(String name) {
         MolangValue constant = CTRL_CONSTANTS.get(name);
         if (constant != null) return constant;
-        MolangValue typed=bindings.value(name);
-        if (typed!=MolangValue.missing()) return typed;
+        MolangValue typed=bindings.valueNormalized(name);
+        if (typed!=MolangValue.Missing.INSTANCE) return typed;
         Double direct = lookupQuery(name);
-        return direct != null ? MolangValue.number(direct) : MolangValue.missing();
+        return direct != null ? MolangValue.number(direct) : MolangValue.Missing.INSTANCE;
     }
+    double queryPositionAxisNumber(String binding, int axis) {
+        if (axis < 0 || axis > 2) return 0.0;
+        MolangValue vector = bindings.valueNormalized(binding);
+        if (vector != MolangValue.Missing.INSTANCE) {
+            return vector.fieldLowercase(axis == 0 ? "x" : axis == 1 ? "y" : "z").number();
+        }
+        return bindings.call(binding, java.util.List.of(MolangValue.number(axis)), -1, controllerScope).number();
+    }
+    double callFirstOrder(String key, double input, double a) {
+        if (key == null || key.isEmpty()) return 0.0;
+        return physics.first(key, input, a, budget);
+    }
+    double callSecondOrder(String key, double input, double a, double b, double c) {
+        if (key == null || key.isEmpty()) return 0.0;
+        return physics.second(boneScope, key, input, a, b, c, budget);
+    }
+    boolean hasContextVariables() { return contextVariables != null; }
     MolangValue argument(int index) {
         if (positionalArgs != null) {
             return index >= 0 && index < positionalArgs.length ? positionalArgs[index] : MolangValue.missing();
@@ -370,7 +427,7 @@ public final class MolangContext {
         }
         return lookup(parameters, name);
     }
-    private static int parseNonNegativeInt(String s, int start, int end) {
+    static int parseNonNegativeInt(String s, int start, int end) {
         if (start >= end || (end - start > 1 && s.charAt(start) == '0')) return -1;
         int value = 0;
         for (int i = start; i < end; i++) {
@@ -399,36 +456,21 @@ public final class MolangContext {
         MolangValue exact = values.get(fullName);
         return exact != null ? exact : MolangValue.missing();
     }
-    MolangValue variable(String name) { return lookup(variables,name); }
+    MolangValue variable(String name) { return varStore.getDottedValue(name); }
     MolangValue variableSimple(String name) {
-        MolangValue exact = variables.get(name);
-        return exact != null ? exact : MolangValue.missing();
+        return varStore.getSimpleValue(name, VarStore.mixHash(name));
     }
     MolangValue variable2(String fullName,String parent,String child) {
-        return lookup2(variables, fullName, parent, child);
+        return varStore.get2Value(fullName, VarStore.mixHash(fullName), parent, VarStore.mixHash(parent), child);
     }
     void variable(String name,MolangValue value) {
-        if (name.indexOf('.') >= 0) assignIndexed(variables,variableDottedIndex,name,value,true);
-        else assignIndexedSimple(variables,variableDottedIndex,name,value);
+        if (name.indexOf('.') >= 0) varStore.setDottedValue(name, value, this);
+        else varStore.setSimpleValue(name, VarStore.mixHash(name), value, budget);
     }
-    void variableDotted(String name,MolangValue value) { assignIndexed(variables,variableDottedIndex,name,value,true); }
-    void variableSimple(String name,MolangValue value) { assignIndexedSimple(variables,variableDottedIndex,name,value); }
+    void variableDotted(String name,MolangValue value) { varStore.setDottedValue(name, value, this); }
+    void variableSimple(String name,MolangValue value) { varStore.setSimpleValue(name, VarStore.mixHash(name), value, budget); }
     void variable2(String fullName,String parent,String child,MolangValue value,int[] depth) {
-        if (variables.get(parent) instanceof MolangValue.StructValue owner) {
-            variables.put(parent, propertySingle(owner, child, value, depth));
-            return;
-        }
-        if (value == MolangValue.missing()) {
-            if (variables.remove(fullName) != null) variableDottedIndex.unindex(fullName);
-            return;
-        }
-        if (!variables.containsKey(fullName) && variables.size() >= 4096)
-            throw new MolangException(MolangException.Reason.CAPACITY, "Persistent variable capacity exceeded");
-        if (value instanceof MolangValue.StructValue) {
-            variableDottedIndex.removeChildren(fullName, variables, budget);
-        }
-        MolangValue previous = variables.put(fullName, value);
-        if (previous == null) variableDottedIndex.index(fullName);
+        varStore.set2Value(fullName, VarStore.mixHash(fullName), parent, VarStore.mixHash(parent), child, value, depth, this);
     }
     void temporary(Map<String,MolangValue> values,String name,MolangValue value,boolean mayHaveDotted) {
         assignUnindexed(values,name,value,false,mayHaveDotted);
@@ -458,7 +500,7 @@ public final class MolangContext {
         }
         values.put(fullName, value);
     }
-    private MolangValue propertySingle(MolangValue.StructValue parent, String lowercaseKey, MolangValue value, int[] depth) {
+    MolangValue propertySingle(MolangValue.StructValue parent, String lowercaseKey, MolangValue value, int[] depth) {
         if (parent.fields() instanceof SmallFieldMap small) {
             SmallFieldMap updated = small.withFlatLowercase(lowercaseKey, value);
             if (updated != null) {
@@ -467,36 +509,6 @@ public final class MolangContext {
             }
         }
         return property(parent, lowercaseKey, value);
-    }
-    private void assignIndexedSimple(Map<String,MolangValue> values,DottedIndex dotted,String name,MolangValue value) {
-        if(value==MolangValue.missing()) { values.remove(name); return; }
-        if(!values.containsKey(name) && values.size()>=4096)
-            throw new MolangException(MolangException.Reason.CAPACITY,"Persistent variable capacity exceeded");
-        if(value instanceof MolangValue.StructValue) {
-            dotted.removeChildren(name, values, budget);
-        }
-        values.put(name,value);
-    }
-    private void assignIndexed(Map<String,MolangValue> values,DottedIndex dotted,String name,MolangValue value,boolean hasDot) {
-        if (hasDot) {
-            for(int dot=name.lastIndexOf('.');dot>=0;dot=name.lastIndexOf('.',dot-1)) {
-                String prefix = name.substring(0,dot);
-                if(values.get(prefix) instanceof MolangValue.StructValue parent) {
-                    values.put(prefix,property(parent,name.substring(dot+1),value)); return;
-                }
-            }
-        }
-        if(value==MolangValue.missing()) {
-            if (values.remove(name) != null && hasDot) dotted.unindex(name);
-            return;
-        }
-        if(!values.containsKey(name) && values.size()>=4096)
-            throw new MolangException(MolangException.Reason.CAPACITY,"Persistent variable capacity exceeded");
-        if(value instanceof MolangValue.StructValue) {
-            dotted.removeChildren(name, values, budget);
-        }
-        MolangValue previous = values.put(name,value);
-        if (previous == null && hasDot) dotted.index(name);
     }
     private void assignUnindexed(Map<String,MolangValue> values,String name,MolangValue value,boolean persistent,boolean mayHaveDotted) {
         int lastDot = name.lastIndexOf('.');
@@ -527,7 +539,7 @@ public final class MolangContext {
             }
         }
     }
-    private MolangValue property(MolangValue parent,String path,MolangValue value) {
+    MolangValue property(MolangValue parent,String path,MolangValue value) {
         int initialCap = parent instanceof MolangValue.StructValue s ? Math.max(4, s.fields().size() * 2 + 2) : 4;
         Map<String,MolangValue> fields=new HashMap<>(initialCap);
         if(parent instanceof MolangValue.StructValue structure) {
@@ -538,7 +550,31 @@ public final class MolangContext {
         if(replacement==MolangValue.missing()) fields.remove(key); else fields.put(key,replacement);
         return MolangValue.struct(fields);
     }
+    MolangValue call1(String name, MolangValue arg0) {
+        if (!name.isEmpty() && name.charAt(0) == 'q') {
+            if (name.equals("query.position_delta") || name.equals("query.position")) {
+                int axis = (int) arg0.number();
+                if (axis < 0 || axis > 2) return MolangValue.missing();
+                MolangValue vector = bindings.valueNormalized(name);
+                if (vector != MolangValue.Missing.INSTANCE) return vector.fieldLowercase(axis == 0 ? "x" : axis == 1 ? "y" : "z");
+                return bindings.call1Normalized(name, MolangValue.number(axis), -1, controllerScope);
+            }
+            return bindings.call1Normalized(name, arg0, -1, controllerScope);
+        }
+        return call(name, java.util.List.of(arg0));
+    }
     MolangValue call(String name,java.util.List<MolangValue> arguments) {
+        if (!name.isEmpty() && name.charAt(0) == 'q') {
+            if (name.equals("query.position_delta") || name.equals("query.position")) {
+                if (arguments.size() != 1) throw new MolangException(MolangException.Reason.ARITY, "Position query requires one axis");
+                int axis = (int) arguments.get(0).number();
+                if (axis < 0 || axis > 2) return MolangValue.missing();
+                MolangValue vector = bindings.valueNormalized(name);
+                if (vector != MolangValue.Missing.INSTANCE) return vector.fieldLowercase(axis == 0 ? "x" : axis == 1 ? "y" : "z");
+                return bindings.callNormalized(name, java.util.List.of(MolangValue.number(axis)), -1, controllerScope);
+            }
+            return bindings.callNormalized(name, arguments, -1, controllerScope);
+        }
         if(codedCommand(name)) {
             if(codedControl==null)return MolangValue.missing();
             checkArity(name,arguments.size());
@@ -624,7 +660,7 @@ public final class MolangContext {
             long seed=arguments.size()>2?(long)arguments.get(2).number():0L;
             return MolangValue.number(perlin2d(x,y,seed));
         }
-        return bindings.call(name,arguments,-1,controllerScope);
+        return bindings.callNormalized(name,arguments,-1,controllerScope);
     }
     private static double perlin2d(double x,double y,long seed) {
         int xi=(int)Math.floor(x), yi=(int)Math.floor(y);
@@ -666,6 +702,7 @@ public final class MolangContext {
             target.set(index,new EffectCommand(owner,generation,Math.addExact(sequence,index),effect.step(),effect.kind(),effect.resource(),effect.parameters(),effect.arguments(),effect.controllerScope()));
         }
     }
+    Map<String, MolangProgram> functionsMap() { return functions; }
     MolangProgram function(String name) {
         MolangProgram program = functions.get(name);
         if (program == null) throw new MolangException(MolangException.Reason.UNKNOWN_FUNCTION, "Unknown function: " + name);

@@ -16,8 +16,8 @@ final class PoseClipTimeline {
             double epsilon=4*Math.max(Math.ulp(event.time()),Math.max(Math.ulp(start),Math.ulp(end)));
             if (!(initial?event.time()==0:event.time()>start+epsilon && event.time()<=end+epsilon)) continue;
             if (++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
-            MolangContext local=context.overlay(Map.of("anim_time",event.time(),"life_time",step/60.0,"delta_time",1.0/60));
-            runInstructions(event.instructions(), local);
+            MolangContext local=context.overlayEvent(event.time(),step/60.0,1.0/60);
+            runInstructions(event, local);
             if (event.sound()!=null) sound(event.sound(),step,effects);
             if (event.particle()!=null) particle(event.particle(),event.particleLocator(),step,effects);
         }
@@ -77,25 +77,36 @@ final class PoseClipTimeline {
                 if(!(initial?occurrence==0:occurrence>start+epsilon && occurrence<=end+epsilon)) continue;
             }
             if(++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
-            MolangContext local=context.overlay(Map.of("anim_time",event.time(),"life_time",step/60.0,"delta_time",1.0/60));
-            runInstructions(event.instructions(), local);
+            MolangContext local=context.overlayEvent(event.time(),step/60.0,1.0/60);
+            runInstructions(event, local);
             if(event.sound()!=null) sound(event.sound(),step,effects);
             if(event.particle()!=null) particle(event.particle(),event.particleLocator(),step,effects);
         }
     }
-    private static void runInstructions(List<MolangProgram> instructions, MolangContext local) {
+    private static void runInstructions(PoseAnimationLibrary.Event event, MolangContext local) {
+        List<MolangProgram> instructions = event.instructions();
         int n = instructions.size();
         if (n == 0) return;
         ScriptBudget budget = local.budget();
         int[] depth = budget.depthState();
         budget.beginLease(depth);
+        MolangProgram.Evaluation eval = MolangProgram.acquireEval(local, depth);
         try {
-            MolangProgram.Evaluation eval = MolangProgram.newEvaluation(local, depth);
+            if (n > 1) {
+                MolangBytecode batch = event.fusedBatch();
+                if (batch != null
+                        && depth[0] + batch.maxTreeDepth <= budget.maximumDepth()
+                        && depth[2] + batch.maxTreeDepth <= 512) {
+                    batch.execute(eval, MolangBytecode.MODE_VOID, 0, 0, 0, 0);
+                    return;
+                }
+            }
             for (int i = 0; i < n; i++) {
                 budget.stepFast(depth);
                 instructions.get(i).evaluateReused(eval);
             }
         } finally {
+            MolangProgram.releaseEval(eval);
             budget.endLease(depth);
         }
     }

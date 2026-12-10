@@ -54,7 +54,7 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
     @Override public void beforeExit(List<ControllerRuntime.WeightedClip> clips,double elapsed,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
         for (var animation:clips) {
             context.budget().step(); var playback=playbacks.get(animation.slot());
-            if (playback!=null) playback.advance(elapsed,step,context.overlay(Map.of("animation_finished",finished(animation,elapsed)?1.0:0.0)),effects,animation.weight()>0);
+            if (playback!=null) playback.advance(elapsed,step,context.overlayAnimFinished(finished(animation,elapsed)),effects,animation.weight()>0);
         }
     }
     @Override public boolean traverseInitialEmptyStates() { return true; }
@@ -64,7 +64,7 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
     }
     @Override public void emit(ControllerRuntime.WeightedClip animation,double start,double end,boolean initial,long step,MolangContext context,List<EffectTimeline.Pending> effects) {
         var clip=library.clip(animation.clip().name()); var playback=playbacks.get(animation.slot());
-        var local=context.overlay(Map.of("animation_finished",finished(animation,end)?1.0:0.0));
+        var local=context.overlayAnimFinished(finished(animation,end));
         if (playback!=null) playback.advance(end,step,local,effects,animation.weight()>0);
         else if (animation.weight()>0) PoseClipTimeline.append(clip,start,end,initial,step,local,effects);
     }
@@ -88,7 +88,7 @@ final class PoseClipExecution implements ControllerRuntime.Execution<BonePose> {
             context.budget().step(); if(animation.weight()<=0) continue;
             var clip=library.clip(animation.clip().name());
             var playback=playbacks.get(animation.slot()); double time=playback==null?clip.localTime(elapsed):playback.localTime();
-            var local=context.overlayKnown(Map.of("anim_time",time,"animation_finished",finished(animation,elapsed)?1.0:0.0));
+            var local=context.overlayAnimTimeAndFinished(time,finished(animation,elapsed));
             boolean driven=playback==null?clip.loop()!=PoseAnimationLibrary.Loop.ONCE || elapsed<=clip.duration():playback.driven(elapsed);
             var sample=library.sampleSparse(clip,time,local,driven);
             // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not

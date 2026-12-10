@@ -32,16 +32,32 @@ import java.util.Map;
  * not merge two writers that overlap in time.
  */
 public final class MolangVariableScope {
-    private Map<String, MolangValue> variables = Map.of();
+    private VarStore store = VarStore.EMPTY;
+    private Map<String, MolangValue> cachedVariables = Map.of();
 
     /** Immutable snapshot of the committed shared variables. */
-    public synchronized Map<String, MolangValue> variables() { return variables; }
+    public synchronized Map<String, MolangValue> variables() {
+        if (cachedVariables == null) {
+            cachedVariables = store.toTypedMap();
+        }
+        return cachedVariables;
+    }
+
+    /** Frozen variable store snapshot for zero-copy frame handoff within the same entity. */
+    synchronized VarStore store() { return store; }
 
     /** Drops every shared variable; the entity-level equivalent of the reference model reset. */
-    public synchronized void clear() { variables = Map.of(); }
+    public synchronized void clear() { store = VarStore.EMPTY; cachedVariables = Map.of(); }
 
     /** Publishes one owner's committed snapshot; the snapshot is already immutable and defensive. */
-    synchronized void publish(Map<String, MolangValue> next) { variables = Map.copyOf(next); }
+    synchronized void publish(VarStore next) { store = next.freezeCopy(); cachedVariables = null; }
+
+    /** Publishes one owner's committed snapshot; the snapshot is already immutable and defensive. */
+    synchronized void publish(Map<String, MolangValue> next) {
+        Map<String, MolangValue> copy = Map.copyOf(next);
+        store = VarStore.fromFrozenTypedMap(copy);
+        cachedVariables = copy;
+    }
 
     /** Seeds or restores shared variables, for a host that persists them across sessions. */
     public synchronized void restore(Map<String, MolangValue> next) { publish(next); }

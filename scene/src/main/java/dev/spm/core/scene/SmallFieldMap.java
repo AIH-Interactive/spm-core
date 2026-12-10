@@ -30,16 +30,64 @@ final class SmallFieldMap extends AbstractMap<String, MolangValue> {
         this.flat = flat;
     }
 
+    static String internField(String s) {
+        if (s.length() == 1) {
+            return switch (s.charAt(0)) {
+                case 'x' -> "x";
+                case 'y' -> "y";
+                case 'z' -> "z";
+                case 'w' -> "w";
+                case 'r' -> "r";
+                case 'g' -> "g";
+                case 'b' -> "b";
+                case 'a' -> "a";
+                default -> s;
+            };
+        }
+        return s;
+    }
+
     static SmallFieldMap fromNormalized(String[] keys, MolangValue[] values, boolean flat) {
+        for (int i = 0; i < keys.length; i++) keys[i] = internField(keys[i]);
         return new SmallFieldMap(keys, values, flat);
     }
 
     MolangValue getLowercase(String key) {
         String[] k = this.keys;
         for (int i = 0; i < k.length; i++) {
-            if (k[i].equals(key)) return this.values[i];
+            String ki = k[i];
+            if (ki == key || ki.equals(key)) return this.values[i];
         }
         return MolangValue.Missing.INSTANCE;
+    }
+
+    double getLowercaseNumber(String key) {
+        String[] k = this.keys;
+        int n = k.length;
+        if (n >= 1 && k[0] == key) {
+            MolangValue v = this.values[0];
+            return v instanceof MolangValue.NumberValue nv ? nv.value() : v.number();
+        }
+        if (n >= 2 && k[1] == key) {
+            MolangValue v = this.values[1];
+            return v instanceof MolangValue.NumberValue nv ? nv.value() : v.number();
+        }
+        if (n >= 3 && k[2] == key) {
+            MolangValue v = this.values[2];
+            return v instanceof MolangValue.NumberValue nv ? nv.value() : v.number();
+        }
+        if (n >= 4 && k[3] == key) {
+            MolangValue v = this.values[3];
+            return v instanceof MolangValue.NumberValue nv ? nv.value() : v.number();
+        }
+        for (int i = 0; i < n; i++) {
+            String ki = k[i];
+            if (ki == key || ki.equals(key)) {
+                MolangValue v = this.values[i];
+                return v instanceof MolangValue.NumberValue nv ? nv.value() : v.number();
+            }
+        }
+        return 0.0;
     }
 
     /**
@@ -52,7 +100,8 @@ final class SmallFieldMap extends AbstractMap<String, MolangValue> {
         String[] k = this.keys;
         int n = k.length;
         for (int i = 0; i < n; i++) {
-            if (k[i].equals(lowercaseKey)) {
+            String ki = k[i];
+            if (ki == lowercaseKey || ki.equals(lowercaseKey)) {
                 if (value == MolangValue.Missing.INSTANCE) {
                     if (n == 1) return new SmallFieldMap(EMPTY_KEYS, EMPTY_VALUES, true);
                     String[] nk = new String[n - 1];
@@ -75,7 +124,7 @@ final class SmallFieldMap extends AbstractMap<String, MolangValue> {
         if (!this.flat || n >= MAX_SMALL_SIZE) return null;
         String[] nk = Arrays.copyOf(k, n + 1);
         MolangValue[] nv = Arrays.copyOf(this.values, n + 1);
-        nk[n] = lowercaseKey;
+        nk[n] = internField(lowercaseKey);
         nv[n] = value;
         return new SmallFieldMap(nk, nv, this.flat);
     }

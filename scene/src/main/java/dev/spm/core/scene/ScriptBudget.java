@@ -15,9 +15,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>{@link #activeDepth()} therefore reports the calling thread's depth only.
  */
 public final class ScriptBudget {
-    private static final int LEASE_SLOT = 67;
+    static final int LEASE_SLOT = 67;
     private static final int LEASE_NESTING_SLOT = 68;
     private static final long LEASE_CHUNK = 64L;
+    private static final long LEASE_CHUNK_LARGE = 2048L;
+    private static final long LARGE_BUDGET_THRESHOLD = 16384L;
     private final AtomicLong remaining;
     private final int maximumDepth;
     private final int maximumCallDepth;
@@ -110,13 +112,48 @@ public final class ScriptBudget {
         while (true) {
             long before = remaining.get();
             if (before == 0L) throw new MolangException(MolangException.Reason.STEPS, "Script step budget exhausted");
-            int take = (int) Math.min(before, LEASE_CHUNK);
+            long chunk = before >= LARGE_BUDGET_THRESHOLD ? LEASE_CHUNK_LARGE : LEASE_CHUNK;
+            int take = (int) Math.min(before, chunk);
             if (remaining.compareAndSet(before, before - take)) {
                 current[LEASE_SLOT] = take - 1;
                 return;
             }
         }
     }
+
+    /**
+     * Slow-path bulk refill for bytecode basic blocks. {@code currentLease} holds the caller's
+     * unspent local lease ({@code < needed}). Returns the updated local lease after deducting
+     * {@code needed}, or drains the budget to zero and throws {@code STEPS} if insufficient.
+     */
+    int consumeBulkSlow(int[] current, int currentLease, int needed) {
+        cancellation.check();
+        int deficit = needed - currentLease;
+        if (current[LEASE_NESTING_SLOT] > 0) {
+            while (true) {
+                long before = remaining.get();
+                if (before < deficit) {
+                    if (remaining.compareAndSet(before, 0L)) {
+                        current[LEASE_SLOT] = 0;
+                        throw new MolangException(MolangException.Reason.STEPS, "Script step budget exhausted");
+                    }
+                    continue;
+                }
+                long chunk = before >= LARGE_BUDGET_THRESHOLD ? LEASE_CHUNK_LARGE : LEASE_CHUNK;
+                long take = Math.min(before, Math.max(deficit, chunk));
+                if (remaining.compareAndSet(before, before - take)) {
+                    int nextLease = (int) (take - deficit);
+                    current[LEASE_SLOT] = nextLease;
+                    return nextLease;
+                }
+            }
+        }
+        current[LEASE_SLOT] = currentLease;
+        steps(needed);
+        return current[LEASE_SLOT];
+    }
+
+    int maximumDepth() { return maximumDepth; }
 
     void enter() { enter(depth.get()); }
 

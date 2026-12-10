@@ -88,7 +88,37 @@ public final class PoseAnimationLibrary {
         }
     }
     record BoneTracks(int index, Track rotation, Track position, Track scale) { }
-    record Event(double time, String sound, String particle, String particleLocator, List<MolangProgram> instructions) { }
+    static final class Event {
+        private final double time;
+        private final String sound;
+        private final String particle;
+        private final String particleLocator;
+        private final List<MolangProgram> instructions;
+        private volatile MolangBytecode fusedBatch;
+
+        Event(double time, String sound, String particle, String particleLocator, List<MolangProgram> instructions) {
+            this.time = time;
+            this.sound = sound;
+            this.particle = particle;
+            this.particleLocator = particleLocator;
+            this.instructions = instructions;
+        }
+
+        double time() { return time; }
+        String sound() { return sound; }
+        String particle() { return particle; }
+        String particleLocator() { return particleLocator; }
+        List<MolangProgram> instructions() { return instructions; }
+
+        MolangBytecode fusedBatch() {
+            MolangBytecode batch = this.fusedBatch;
+            if (batch == null && instructions.size() > 1) {
+                batch = MolangBytecode.compileBatch(instructions);
+                this.fusedBatch = batch;
+            }
+            return batch;
+        }
+    }
     public record ClipSummary(
             String name,
             double durationSeconds,
@@ -112,7 +142,7 @@ public final class PoseAnimationLibrary {
          */
         double animatedTime(double localTime, MolangContext context) {
             if (animTimeUpdate == null) return localTime;
-            double updated = animTimeUpdate.value(context.overlay(Map.of("anim_time", localTime)));
+            double updated = animTimeUpdate.value(context.overlayAnimTime(localTime));
             return Double.isFinite(updated) && updated >= 0 ? updated : localTime;
         }
         double localTime(double elapsed) { return loop==Loop.LOOP ? elapsed%duration : Math.min(elapsed,duration); }
@@ -237,7 +267,7 @@ public final class PoseAnimationLibrary {
             MolangContext local=context.sampling(Map.of("life_time",elapsedSeconds));
             PoseClipPlayback playback=new PoseClipPlayback(clip,local);
             playback.advance(elapsedSeconds,0,local,new ArrayList<>(),false);
-            return sample(clip,playback.localTime(),local.overlay(Map.of("anim_time",playback.localTime())),bindPose,playback.driven(elapsedSeconds)).toPose(bindPose);
+            return sample(clip,playback.localTime(),local.overlayAnimTime(playback.localTime()),bindPose,playback.driven(elapsedSeconds)).toPose(bindPose);
         }
         boolean drive=clip.loop!=Loop.ONCE || elapsedSeconds<=clip.duration;
         MolangContext local=context.sampling(Map.of("anim_time",clip.localTime(elapsedSeconds),"life_time",elapsedSeconds));

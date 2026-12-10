@@ -22,7 +22,7 @@ public final class PoseAnimationPlayer {
     private long initialSeed;
     public synchronized long generation() { return generation; }
     private MolangState scriptState=new MolangState();
-    public synchronized Map<String,MolangValue> typedVariables() { return scriptState.variables; }
+    public synchronized Map<String,MolangValue> typedVariables() { return scriptState.variables(); }
     private long randomState;
     private long effectSequence;
     private String requested;
@@ -129,8 +129,7 @@ public final class PoseAnimationPlayer {
         effectSequence=0; lastFrame=null; state=new State(bindPose); requested=null; requestedBlend=0; pending=false;
     }
     private MolangContext local(State candidate,long step,double localTime,MolangContext context) {
-        return context.overlayKnown(Map.of("anim_time",localTime,"life_time",step/60.0,"delta_time",1.0/60,
-                "animation_finished",finished(candidate,(step-candidate.startedStep)/60.0)?1.0:0.0));
+        return context.overlayPlayerStep(localTime, step/60.0, 1.0/60, finished(candidate,(step-candidate.startedStep)/60.0));
     }
     private static boolean finished(State candidate,double elapsed) {
         return candidate.clip==null || (candidate.playback!=null?candidate.playback.finished(elapsed):

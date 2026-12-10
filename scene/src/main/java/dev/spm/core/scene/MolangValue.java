@@ -68,6 +68,15 @@ public sealed interface MolangValue permits MolangValue.NumberValue, MolangValue
         return map.getOrDefault(key, Missing.INSTANCE);
     }
 
+    /** Fast numeric path for a single-segment, already-lowercase field name (no dot). */
+    default double fieldLowercaseNumber(String key) {
+        if (!(this instanceof StructValue structure)) return 0.0;
+        Map<String, MolangValue> map = structure.fields();
+        if (map instanceof SmallFieldMap small) return small.getLowercaseNumber(key);
+        MolangValue v = map.get(key);
+        return v != null ? v.number() : 0.0;
+    }
+
     /** Resolves a case-insensitive dotted property path without creating mutable state. */
     default MolangValue field(String path) {
         Objects.requireNonNull(path);

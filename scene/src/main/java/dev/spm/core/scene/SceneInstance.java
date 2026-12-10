@@ -21,7 +21,7 @@ public final class SceneInstance {
     private long initialSeed;
     public synchronized long generation() { return generation; }
     private MolangState scriptState=new MolangState();
-    public synchronized Map<String,MolangValue> typedVariables() { return scriptState.variables; }
+    public synchronized Map<String,MolangValue> typedVariables() { return scriptState.variables(); }
     private long randomState;
     private ControllerRuntime<Map<String,Double>> controller;
     private ControllerRuntime<Map<String,Double>> initialController;
@@ -111,10 +111,10 @@ public final class SceneInstance {
         context.appendEffects(effects,instanceId,generation,effectSequence);
         if(!inputs.effectsAllowed()) effects.clear();
         budget.checkCancelled();
-        FrameEvaluation candidate = new FrameEvaluation(instanceId, generation, frameId, advance.totalSteps(), time,
-                advance.interpolation(), advance.droppedSteps(), channels, context.variables(), effects);
-        long candidateSequence = Math.addExact(effectSequence, effects.size());
         MolangState candidateScriptState=context.snapshot();
+        FrameEvaluation candidate = new FrameEvaluation(instanceId, generation, frameId, advance.totalSteps(), time,
+                advance.interpolation(), advance.droppedSteps(), channels, candidateScriptState.numericView(), effects);
+        long candidateSequence = Math.addExact(effectSequence, effects.size());
         clock = candidateClock;
         variables = candidate.variables();
         scriptState=candidateScriptState;
@@ -122,23 +122,19 @@ public final class SceneInstance {
         controller = candidateController;
         randomState = context.randomState();
         lastFrame = candidate;
-        if (scope != null) scope.publish(candidateScriptState.variables);
+        if (scope != null) scope.publish(candidateScriptState.varStore);
         return candidate;
     }
     public synchronized void reset() {
         generation=Math.incrementExact(generation); clock=new FixedStepClock(maximumCatchUp);
-        scriptState=scope==null?new MolangState():new MolangState(scope.variables(),new MolangPhysics()); variables=Map.of(); randomState=initialSeed;
+        scriptState=scope==null?new MolangState():new MolangState(scope.store(),new MolangPhysics()); variables=Map.of(); randomState=initialSeed;
         effectSequence=0; lastFrame=null; controller=initialController==null?null:initialController.copy();
     }
     /** Shared scope variables when attached, with this scene's own physics springs. */
     private MolangState priorState() {
-        return scope==null?scriptState:new MolangState(scope.variables(),scriptState.physics);
+        return scope==null?scriptState:new MolangState(scope.store(),scriptState.physics);
     }
     private MolangContext sceneContext(MolangContext context, long step) {
-        Map<String, Double> builtins = new HashMap<>();
-        builtins.put("anim_time", definition.clip().localTime(step / 60.0));
-        builtins.put("delta_time", 1.0 / 60.0);
-        builtins.put("life_time", step / 60.0);
-        return context.overlay(builtins);
+        return context.overlayEvent(definition.clip().localTime(step / 60.0), step / 60.0, 1.0 / 60.0);
     }
 }

@@ -256,7 +256,7 @@ final class CodedPlayback implements CodedControl {
             context.timelineEffects(pending);previousRunning=running;initial=false;
             finished=running>clip.duration();
         }
-        MolangContext sampleCtx = context.overlayKnown(java.util.Map.of("anim_time",localTime));
+        MolangContext sampleCtx = context.overlayAnimTime(localTime);
         if(phase==Phase.BEGINNING) {
             var sample=library.sampleIdentity(clip,localTime,sampleCtx,true);
             sparse=null;

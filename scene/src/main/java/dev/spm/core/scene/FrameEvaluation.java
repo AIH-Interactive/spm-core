@@ -16,7 +16,7 @@ public record FrameEvaluation(long instanceId, long generation, long frameId, lo
         }
         channels = Map.copyOf(channels);
         channels.values().forEach(MolangContext::finite);
-        variables = Map.copyOf(MolangContext.numericCopy(variables));
+        if (!(variables instanceof VarStore.NumericView)) variables = Map.copyOf(MolangContext.numericCopy(variables));
         effects = List.copyOf(effects);
     }
 }

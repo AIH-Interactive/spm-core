@@ -182,7 +182,10 @@ public final class MolangProgram {
             Map.entry("hermite", 1), Map.entry("min_angle", 1), Map.entry("lerprotate", 3),
             Map.entry("random", 2), Map.entry("random_integer", 2), Map.entry("randomi", 2),
             Map.entry("die_roll", 3), Map.entry("die_roll_integer", 3), Map.entry("roll", 3), Map.entry("rolli", 3));
-    private final Node root;
+    final Node root;
+    private volatile MolangBytecode numCode;
+    private volatile MolangBytecode valCode;
+    private volatile MolangBytecode voidCode;
 
     private MolangProgram(Node root) { this.root = root; }
     public static MolangProgram compile(String source) {
@@ -200,14 +203,45 @@ public final class MolangProgram {
         if(root.height>depthLimit) throw syntax("Expression tree exceeds depth "+depthLimit,0);
         return new MolangProgram(root);
     }
+    private MolangBytecode numBytecode() {
+        MolangBytecode bc = this.numCode;
+        if (bc == null) {
+            bc = MolangBytecode.compile(root, MolangBytecode.MODE_NUM);
+            this.numCode = bc;
+        }
+        return bc;
+    }
+    private MolangBytecode valBytecode() {
+        MolangBytecode bc = this.valCode;
+        if (bc == null) {
+            bc = MolangBytecode.compile(root, MolangBytecode.MODE_VAL);
+            this.valCode = bc;
+        }
+        return bc;
+    }
+    private MolangBytecode voidBytecode() {
+        MolangBytecode bc = this.voidCode;
+        if (bc == null) {
+            bc = MolangBytecode.compile(root, MolangBytecode.MODE_VOID);
+            this.voidCode = bc;
+        }
+        return bc;
+    }
+    private static final ThreadLocal<Evaluation> SCRATCH_EVAL = ThreadLocal.withInitial(Evaluation::new);
     public double evaluate(MolangContext context) {
         Objects.requireNonNull(context);
         ScriptBudget budget = context.budget();
         int[] depth = budget.depthState();
         budget.beginLease(depth);
+        Evaluation eval = acquireEval(context, depth);
         try {
-            return root.run(new Evaluation(context, depth));
+            MolangBytecode bc = numBytecode();
+            if (depth[0] + bc.maxTreeDepth <= budget.maximumDepth() && depth[2] + bc.maxTreeDepth <= 512) {
+                return bc.execute(eval, MolangBytecode.MODE_NUM, 0, 0, 0, 0);
+            }
+            return root.run(eval);
         } finally {
+            releaseEval(eval);
             budget.endLease(depth);
         }
     }
@@ -216,35 +250,258 @@ public final class MolangProgram {
         ScriptBudget budget = context.budget();
         int[] depth = budget.depthState();
         budget.beginLease(depth);
+        Evaluation eval = acquireEval(context, depth);
         try {
-            return root.runNullable(new Evaluation(context, depth));
+            MolangBytecode bc = valBytecode();
+            if (depth[0] + bc.maxTreeDepth <= budget.maximumDepth() && depth[2] + bc.maxTreeDepth <= 512) {
+                bc.execute(eval, MolangBytecode.MODE_VAL, 0, 0, 0, 0);
+                return eval.materializeRet();
+            }
+            return root.runNullable(eval);
         } finally {
+            releaseEval(eval);
             budget.endLease(depth);
         }
     }
-    /** Package-private fast path for already-leased evaluation scopes (nested fn.* calls). */
+    /** Package-private fast path for already-leased evaluation scopes (nested fn.* calls via AST fallback). */
     MolangValue evaluateValueLeased(MolangContext context, int[] depth) {
-        return root.runNullable(new Evaluation(context, depth));
+        Evaluation eval = acquireEval(context, depth);
+        try {
+            MolangBytecode bc = valBytecode();
+            ScriptBudget budget = context.budget();
+            if (depth[0] + bc.maxTreeDepth <= budget.maximumDepth() && depth[2] + bc.maxTreeDepth <= 512) {
+                bc.execute(eval, MolangBytecode.MODE_VAL, 0, 0, 0, 0);
+                return eval.materializeRet();
+            }
+            return root.runNullable(eval);
+        } finally {
+            releaseEval(eval);
+        }
+    }
+    /** Zero-allocation nested fn.* frame invocation sharing the caller's Evaluation stacks. */
+    void evaluateFrame(Evaluation eval, int argBase, int argCount, int dpBase, int opBase, int tempBase, int lpBase) {
+        boolean prevHasArgs = eval.hasFrameArgs;
+        int prevArgBase = eval.argBase;
+        int prevArgCount = eval.argCount;
+        Flow prevFlow = eval.flow;
+        Map<String, MolangValue> prevTempMap = eval.temporary;
+        boolean prevTempDotted = eval.tempHasDotted;
+        eval.hasFrameArgs = true;
+        eval.argBase = argBase;
+        eval.argCount = argCount;
+        eval.flow = Flow.NONE;
+        eval.temporary = null;
+        eval.tempHasDotted = false;
+        try {
+            MolangBytecode bc = valBytecode();
+            ScriptBudget budget = eval.context.budget();
+            int[] depth = eval.depth;
+            if (depth[0] + bc.maxTreeDepth <= budget.maximumDepth() && depth[2] + bc.maxTreeDepth <= 512) {
+                bc.execute(eval, MolangBytecode.MODE_VAL, dpBase, opBase, tempBase, lpBase);
+            } else {
+                MolangValue res = root.runNullable(eval);
+                if (res instanceof MolangValue.NumberValue nv) {
+                    eval.retObj = null;
+                    eval.retNum = nv.value();
+                } else {
+                    eval.retObj = res;
+                }
+            }
+        } finally {
+            eval.hasFrameArgs = prevHasArgs;
+            eval.argBase = prevArgBase;
+            eval.argCount = prevArgCount;
+            eval.flow = prevFlow;
+            eval.temporary = prevTempMap;
+            eval.tempHasDotted = prevTempDotted;
+        }
     }
     /** Package-private fast path reusing one Evaluation across a list of instructions under an active lease. */
     void evaluateReused(Evaluation eval) {
         eval.reset();
-        root.runNullable(eval);
+        MolangBytecode bc = voidBytecode();
+        ScriptBudget budget = eval.context.budget();
+        int[] depth = eval.depth;
+        if (depth[0] + bc.maxTreeDepth <= budget.maximumDepth() && depth[2] + bc.maxTreeDepth <= 512) {
+            bc.execute(eval, MolangBytecode.MODE_VOID, 0, 0, 0, 0);
+        } else {
+            root.runNullable(eval);
+        }
     }
     static Evaluation newEvaluation(MolangContext context, int[] depth) {
         return new Evaluation(context, depth);
     }
+    static Evaluation acquireEval(MolangContext context, int[] depth) {
+        Evaluation pooled = SCRATCH_EVAL.get();
+        if (!pooled.inUse) {
+            pooled.bind(context, depth);
+            return pooled;
+        }
+        return new Evaluation(context, depth);
+    }
+    static void releaseEval(Evaluation eval) {
+        if (eval.pooled) {
+            eval.release();
+        }
+    }
     private static final MolangValue[] EMPTY_VALUES = new MolangValue[0];
-    private enum Flow { NONE, RETURN, BREAK, CONTINUE }
+    enum Flow { NONE, RETURN, BREAK, CONTINUE }
     static final class Evaluation {
-        final MolangContext context;
-        final int[] depth;
+        final boolean pooled;
+        boolean inUse;
+        MolangContext context;
+        int[] depth;
         Map<String, MolangValue> temporary;
         boolean tempHasDotted;
         Flow flow = Flow.NONE;
+
+        // Reusable VM stacks (grow on demand, zero alloc across frames)
+        double[] dStack = new double[64];
+        MolangValue[] oStack = new MolangValue[64];
+        double[] ovNumStack = new double[64];
+        byte[] tempTags = new byte[32];
+        double[] tempNums = new double[32];
+        MolangValue[] tempObjs = new MolangValue[32];
+        long[] loopStack = new long[16];
+
+        // Current fn.* frame arguments slice inside oStack/ovNumStack
+        boolean hasFrameArgs;
+        int argBase;
+        int argCount;
+
+        // Unboxed-aware return slot (retObj == null => unboxed double in retNum)
+        MolangValue retObj;
+        double retNum;
+
+        // Cold-path VM register spill slots (reused across executeCold calls, zero alloc)
+        int vmDp;
+        int vmOp;
+        int vmLp;
+        int vmPc;
+        int[] vmVSlots;
+        boolean vmVSlotsPrivate;
+        Object vmBoundLayout;
+        Object vmBoundCompact;
+
+        Evaluation() {
+            this.pooled = true;
+        }
         Evaluation(MolangContext context, int[] depth) {
+            this.pooled = false;
             this.context = context;
             this.depth = depth;
+        }
+        void bind(MolangContext context, int[] depth) {
+            this.inUse = true;
+            this.context = context;
+            this.depth = depth;
+            this.flow = Flow.NONE;
+            this.hasFrameArgs = false;
+            this.argBase = 0;
+            this.argCount = 0;
+            this.retObj = null;
+            this.retNum = 0.0;
+            if (temporary != null && !temporary.isEmpty()) temporary.clear();
+            this.tempHasDotted = false;
+        }
+        void release() {
+            this.context = null;
+            this.depth = null;
+            this.retObj = null;
+            this.hasFrameArgs = false;
+            if (temporary != null && !temporary.isEmpty()) temporary.clear();
+            this.tempHasDotted = false;
+            this.flow = Flow.NONE;
+            this.inUse = false;
+        }
+        void ensureStacks(int dNeed, int oNeed, int tNeed, int lNeed) {
+            if (dStack.length < dNeed) {
+                dStack = java.util.Arrays.copyOf(dStack, Math.max(dNeed, dStack.length * 2));
+            }
+            if (oStack.length < oNeed) {
+                int next = Math.max(oNeed, oStack.length * 2);
+                oStack = java.util.Arrays.copyOf(oStack, next);
+                ovNumStack = java.util.Arrays.copyOf(ovNumStack, next);
+            }
+            if (tempTags.length < tNeed) {
+                int next = Math.max(tNeed, tempTags.length * 2);
+                tempTags = java.util.Arrays.copyOf(tempTags, next);
+                tempNums = java.util.Arrays.copyOf(tempNums, next);
+                tempObjs = java.util.Arrays.copyOf(tempObjs, next);
+            }
+            if (loopStack.length < lNeed) {
+                loopStack = java.util.Arrays.copyOf(loopStack, Math.max(lNeed, loopStack.length * 2));
+            }
+        }
+        MolangValue materializeRet() {
+            MolangValue r = this.retObj;
+            this.retObj = null;
+            return r != null ? r : MolangValue.number(this.retNum);
+        }
+        void loadArgumentInto(int index, MolangValue[] dstO, double[] dstN, int sp) {
+            if (hasFrameArgs) {
+                if (index >= 0 && index < argCount) {
+                    int src = argBase + index;
+                    dstO[sp] = oStack[src];
+                    dstN[sp] = ovNumStack[src];
+                } else {
+                    dstO[sp] = MolangValue.Missing.INSTANCE;
+                }
+                return;
+            }
+            MolangValue v = context.argument(index);
+            if (v instanceof MolangValue.NumberValue nv) {
+                dstO[sp] = null;
+                dstN[sp] = nv.value();
+            } else {
+                dstO[sp] = v;
+            }
+        }
+        double loadArgumentNumber(int index) {
+            if (hasFrameArgs) {
+                if (index >= 0 && index < argCount) {
+                    int src = argBase + index;
+                    MolangValue mv = oStack[src];
+                    return mv == null ? ovNumStack[src] : mv.number();
+                }
+                return 0.0;
+            }
+            return context.argument(index).number();
+        }
+        MolangValue argument(int index) {
+            if (hasFrameArgs) {
+                if (index >= 0 && index < argCount) {
+                    int src = argBase + index;
+                    MolangValue mv = oStack[src];
+                    return mv != null ? mv : MolangValue.number(ovNumStack[src]);
+                }
+                return MolangValue.Missing.INSTANCE;
+            }
+            return context.argument(index);
+        }
+        MolangValue contextVariableSimple(String name) {
+            if (context.hasContextVariables() || !hasFrameArgs) return context.contextVariableSimple(name);
+            return frameParameter(name);
+        }
+        MolangValue contextVariable2(String fullName, String parent, String child) {
+            if (context.hasContextVariables() || !hasFrameArgs) return context.contextVariable2(fullName, parent, child);
+            return frameParameter(fullName);
+        }
+        MolangValue contextVariable(String name) {
+            if (context.hasContextVariables() || !hasFrameArgs) return context.contextVariable(name);
+            return frameParameter(name);
+        }
+        private MolangValue frameParameter(String name) {
+            if (name.length() >= 4 && name.charAt(0) == 'a' && name.charAt(1) == 'r' && name.charAt(2) == 'g') {
+                int dot = name.indexOf('.', 3);
+                int end = dot < 0 ? name.length() : dot;
+                int idx = MolangContext.parseNonNegativeInt(name, 3, end);
+                if (idx >= 0) {
+                    MolangValue v = argument(idx);
+                    return dot < 0 ? v : v.field(name.substring(dot + 1));
+                }
+            }
+            return MolangValue.Missing.INSTANCE;
         }
         void reset() {
             flow = Flow.NONE;
@@ -288,35 +545,64 @@ public final class MolangProgram {
     }
     @FunctionalInterface private interface Operation { double run(Evaluation evaluation); }
     @FunctionalInterface private interface NullableOperation { MolangValue run(Evaluation evaluation); }
-    private static final byte K_OP = 0;
-    private static final byte K_NULLABLE = 1;
-    private static final byte K_LITERAL = 2;
-    private static final byte K_VAR_SIMPLE = 3;
-    private static final byte K_VAR_2 = 4;
-    private static final byte K_TEMP_SIMPLE = 5;
-    private static final byte K_TEMP_2 = 6;
-    private static final byte K_QUERY = 7;
-    private static final byte K_ADD = 8;
-    private static final byte K_SUB = 9;
-    private static final byte K_MUL = 10;
-    private static final byte K_DIV = 11;
-    private static final byte K_NEG = 12;
-    private static final byte K_ASSIGN_VAR_SIMPLE = 13;
-    private static final byte K_ASSIGN_VAR_2 = 14;
-    private static final byte K_ASSIGN_TEMP_SIMPLE = 15;
-    private static final byte K_ASSIGN_TEMP_2 = 16;
-    private static final byte K_SEQ = 17;
-    private static final byte K_TERNARY = 18;
-    private static final byte K_FIELD = 19;
+    static final byte K_OP = 0;
+    static final byte K_NULLABLE = 1;
+    static final byte K_LITERAL = 2;
+    static final byte K_VAR_SIMPLE = 3;
+    static final byte K_VAR_2 = 4;
+    static final byte K_TEMP_SIMPLE = 5;
+    static final byte K_TEMP_2 = 6;
+    static final byte K_QUERY = 7;
+    static final byte K_ADD = 8;
+    static final byte K_SUB = 9;
+    static final byte K_MUL = 10;
+    static final byte K_DIV = 11;
+    static final byte K_NEG = 12;
+    static final byte K_ASSIGN_VAR_SIMPLE = 13;
+    static final byte K_ASSIGN_VAR_2 = 14;
+    static final byte K_ASSIGN_TEMP_SIMPLE = 15;
+    static final byte K_ASSIGN_TEMP_2 = 16;
+    static final byte K_SEQ = 17;
+    static final byte K_TERNARY = 18;
+    static final byte K_FIELD = 19;
+    static final byte K_MOD = 20;
+    static final byte K_POS = 21;
+    static final byte K_NOT = 22;
+    static final byte K_AND = 23;
+    static final byte K_OR = 24;
+    static final byte K_COALESCE = 25;
+    static final byte K_LT = 26;
+    static final byte K_LE = 27;
+    static final byte K_GT = 28;
+    static final byte K_GE = 29;
+    static final byte K_EQ = 30;
+    static final byte K_NE = 31;
+    static final byte K_MATH1 = 32;
+    static final byte K_MATH2 = 33;
+    static final byte K_MATH3 = 34;
+    static final byte K_TEXT = 35;
+    static final byte K_BOUND = 36;
+    static final byte K_ARG = 37;
+    static final byte K_RETURN = 38;
+    static final byte K_BREAK = 39;
+    static final byte K_CONTINUE = 40;
+    static final byte K_LOOP = 41;
+    static final byte K_CALL_FN = 42;
+    static final byte K_CALL_QUERY = 43;
+    static final byte K_CTX_SIMPLE = 44;
+    static final byte K_CTX_2 = 45;
+    static final byte K_ASSIGN_CTX_SIMPLE = 46;
+    static final byte K_ASSIGN_CTX_2 = 47;
 
     /**
-     * Compact tagged AST node. The hot expression kinds (literals, variables, arithmetic, assignments,
-     * sequences, ternaries, field reads) dispatch through a monomorphic jump-table switch instead of
-     * a megamorphic lambda interface, eliminating indirect-call stalls and unnecessary double boxing.
+     * Compact tagged AST node used for parsing, bytecode compilation, and exact depth-boundary fallback.
      */
-    private static final class Node {
+    static final class Node {
         final int height;
         final byte kind;
+        final boolean alwaysNumeric;
+        final int mathOp;
+        final boolean flag;
         final Operation operation;
         final NullableOperation nullable;
         final String writable;
@@ -330,10 +616,14 @@ public final class MolangProgram {
         final String s3;
         final MolangValue seed;
 
-        Node(int height, byte kind, Operation operation, NullableOperation nullable, String writable,
+        Node(int height, byte kind, boolean alwaysNumeric, int mathOp, boolean flag,
+             Operation operation, NullableOperation nullable, String writable,
              double num, Node a, Node b, Node c, Node[] children, String s1, String s2, String s3, MolangValue seed) {
             this.height = height;
             this.kind = kind;
+            this.alwaysNumeric = alwaysNumeric;
+            this.mathOp = mathOp;
+            this.flag = flag;
             this.operation = operation;
             this.nullable = nullable;
             this.writable = writable;
@@ -357,7 +647,9 @@ public final class MolangProgram {
                 case K_VAR_2 -> { budget.stepLeaf(depth); return evaluation.context.variable2(s1, s2, s3).number(); }
                 case K_TEMP_SIMPLE -> { budget.stepLeaf(depth); return evaluation.tempSimple(s1).number(); }
                 case K_TEMP_2 -> { budget.stepLeaf(depth); return evaluation.temp2(s1, s2, s3).number(); }
-                case K_QUERY -> { budget.stepLeaf(depth); return evaluation.context.query(s1).number(); }
+                case K_QUERY -> { budget.stepLeaf(depth); return evaluation.context.queryNumber(s1); }
+                case K_BOUND -> { budget.stepLeaf(depth); return evaluation.context.boundNumber(s1); }
+                case K_TEXT -> { budget.stepLeaf(depth); return 1.0; }
                 case K_ADD -> {
                     budget.enter(depth);
                     try { return MolangContext.finite(a.run(evaluation) + b.run(evaluation)); }
@@ -381,10 +673,48 @@ public final class MolangProgram {
                         return MolangContext.finite(y == 0 ? 0 : x / y);
                     } finally { budget.leave(depth); }
                 }
+                case K_MOD -> {
+                    budget.enter(depth);
+                    try {
+                        double x = a.run(evaluation);
+                        double y = b.run(evaluation);
+                        return MolangContext.finite(y == 0 ? 0 : x % y);
+                    } finally { budget.leave(depth); }
+                }
                 case K_NEG -> {
                     budget.enter(depth);
                     try { return MolangContext.finite(-a.run(evaluation)); }
                     finally { budget.leave(depth); }
+                }
+                case K_POS -> {
+                    budget.enter(depth);
+                    try { return MolangContext.finite(a.run(evaluation)); }
+                    finally { budget.leave(depth); }
+                }
+                case K_MATH1 -> {
+                    budget.enter(depth);
+                    try { return MolangContext.finite(math1(s1, a.run(evaluation))); }
+                    finally { budget.leave(depth); }
+                }
+                case K_MATH2 -> {
+                    budget.enter(depth);
+                    try { return MolangContext.finite(math2(s1, a.run(evaluation), b.run(evaluation), evaluation)); }
+                    finally { budget.leave(depth); }
+                }
+                case K_MATH3 -> {
+                    budget.enter(depth);
+                    try { return MolangContext.finite(math3(s1, a.run(evaluation), b.run(evaluation), c.run(evaluation), evaluation)); }
+                    finally { budget.leave(depth); }
+                }
+                case K_BREAK -> {
+                    budget.stepLeaf(depth);
+                    evaluation.flow = Flow.BREAK;
+                    return 0.0;
+                }
+                case K_CONTINUE -> {
+                    budget.stepLeaf(depth);
+                    evaluation.flow = Flow.CONTINUE;
+                    return 0.0;
                 }
                 case K_OP -> {
                     if (height == 1) {
@@ -403,11 +733,72 @@ public final class MolangProgram {
             ScriptBudget budget = evaluation.context.budget();
             int[] depth = evaluation.depth;
             switch (kind) {
+                case K_TEXT -> { budget.stepLeaf(depth); return seed; }
                 case K_VAR_SIMPLE -> { budget.stepLeaf(depth); return evaluation.context.variableSimple(s1); }
                 case K_VAR_2 -> { budget.stepLeaf(depth); return evaluation.context.variable2(s1, s2, s3); }
                 case K_TEMP_SIMPLE -> { budget.stepLeaf(depth); return evaluation.tempSimple(s1); }
                 case K_TEMP_2 -> { budget.stepLeaf(depth); return evaluation.temp2(s1, s2, s3); }
                 case K_QUERY -> { budget.stepLeaf(depth); return evaluation.context.query(s1); }
+                case K_BOUND -> { budget.stepLeaf(depth); return evaluation.context.boundValue(s1); }
+                case K_CTX_SIMPLE -> { budget.stepLeaf(depth); return evaluation.contextVariableSimple(s1); }
+                case K_CTX_2 -> { budget.stepLeaf(depth); return evaluation.contextVariable2(s1, s2, s3); }
+                case K_ARG -> {
+                    budget.enter(depth);
+                    try { return evaluation.argument(Math.max(0, (int) a.run(evaluation))); }
+                    finally { budget.leave(depth); }
+                }
+                case K_NOT -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(!a.runNullable(evaluation).truth()); }
+                    finally { budget.leave(depth); }
+                }
+                case K_AND -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(a.runNullable(evaluation).truth() && b.runNullable(evaluation).truth()); }
+                    finally { budget.leave(depth); }
+                }
+                case K_OR -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(a.runNullable(evaluation).truth() || b.runNullable(evaluation).truth()); }
+                    finally { budget.leave(depth); }
+                }
+                case K_COALESCE -> {
+                    budget.enter(depth);
+                    try {
+                        MolangValue val = a.runNullable(evaluation);
+                        return val == MolangValue.Missing.INSTANCE ? b.runNullable(evaluation) : val;
+                    } finally { budget.leave(depth); }
+                }
+                case K_LT -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(a.runNullable(evaluation).number() < b.runNullable(evaluation).number()); }
+                    finally { budget.leave(depth); }
+                }
+                case K_LE -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(a.runNullable(evaluation).number() <= b.runNullable(evaluation).number()); }
+                    finally { budget.leave(depth); }
+                }
+                case K_GT -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(a.runNullable(evaluation).number() > b.runNullable(evaluation).number()); }
+                    finally { budget.leave(depth); }
+                }
+                case K_GE -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(a.runNullable(evaluation).number() >= b.runNullable(evaluation).number()); }
+                    finally { budget.leave(depth); }
+                }
+                case K_EQ -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(valuesEqual(a.runNullable(evaluation), b.runNullable(evaluation))); }
+                    finally { budget.leave(depth); }
+                }
+                case K_NE -> {
+                    budget.enter(depth);
+                    try { return MolangValue.bool(!valuesEqual(a.runNullable(evaluation), b.runNullable(evaluation))); }
+                    finally { budget.leave(depth); }
+                }
                 case K_ASSIGN_VAR_SIMPLE -> {
                     budget.enter(depth);
                     try {
@@ -440,6 +831,22 @@ public final class MolangProgram {
                         return v;
                     } finally { budget.leave(depth); }
                 }
+                case K_ASSIGN_CTX_SIMPLE -> {
+                    budget.enter(depth);
+                    try {
+                        MolangValue v = a.runNullable(evaluation);
+                        evaluation.context.contextVariableSimple(s1, v);
+                        return v;
+                    } finally { budget.leave(depth); }
+                }
+                case K_ASSIGN_CTX_2 -> {
+                    budget.enter(depth);
+                    try {
+                        MolangValue v = a.runNullable(evaluation);
+                        evaluation.context.contextVariable2(s1, s2, s3, v, depth);
+                        return v;
+                    } finally { budget.leave(depth); }
+                }
                 case K_SEQ -> {
                     budget.enter(depth);
                     try {
@@ -465,6 +872,53 @@ public final class MolangProgram {
                     try { return a.runNullable(evaluation).fieldLowercase(s1); }
                     finally { budget.leave(depth); }
                 }
+                case K_RETURN -> {
+                    budget.enter(depth);
+                    try {
+                        MolangValue result = a.runNullable(evaluation);
+                        evaluation.retObj = result;
+                        evaluation.flow = Flow.RETURN;
+                        return result;
+                    } finally { budget.leave(depth); }
+                }
+                case K_LOOP -> {
+                    budget.enter(depth);
+                    try {
+                        long times = (long) Math.max(0, Math.floor(a.run(evaluation)));
+                        MolangValue result = MolangValue.number(0);
+                        for (long iteration = 0; iteration < times; iteration++) {
+                            budget.stepFast(depth);
+                            result = b.runNullable(evaluation);
+                            if (evaluation.flow == Flow.RETURN) return result;
+                            if (evaluation.flow == Flow.BREAK) { evaluation.flow = Flow.NONE; break; }
+                            evaluation.flow = Flow.NONE;
+                        }
+                        return result;
+                    } finally { budget.leave(depth); }
+                }
+                case K_CALL_FN -> {
+                    budget.enter(depth);
+                    try {
+                        MolangProgram program = flag ? evaluation.context.findFunction(s1) : null;
+                        if (flag && program == null) return MolangValue.missing();
+                        Node[] args = children;
+                        MolangValue[] positional = args.length == 0 ? EMPTY_VALUES : new MolangValue[args.length];
+                        for (int i = 0; i < args.length; i++) positional[i] = args[i].runNullable(evaluation);
+                        if (program == null) program = evaluation.context.function(s1);
+                        budget.enterFunction(depth);
+                        try { return program.evaluateValueLeased(evaluation.context.invocation(positional), depth); }
+                        finally { budget.leaveFunction(depth); }
+                    } finally { budget.leave(depth); }
+                }
+                case K_CALL_QUERY -> {
+                    if (height == 1) {
+                        budget.stepLeaf(depth);
+                        return runQueryCall(evaluation);
+                    }
+                    budget.enter(depth);
+                    try { return runQueryCall(evaluation); }
+                    finally { budget.leave(depth); }
+                }
                 case K_NULLABLE -> {
                     if (height == 1) {
                         budget.stepLeaf(depth);
@@ -477,38 +931,91 @@ public final class MolangProgram {
                 default -> { return MolangValue.number(run(evaluation)); }
             }
         }
+
+        private MolangValue runQueryCall(Evaluation e) {
+            MolangValue suppressed = e.context.suppressedEffect(s1);
+            if (suppressed != null) return suppressed;
+            Node[] args = children;
+            boolean isSetAnimation = s1.equals("ctrl.set_animation");
+            boolean isPhysics = s1.equals("ysm.first_order") || s1.equals("ysm.second_order");
+            if (!isSetAnimation && !isPhysics && args.length <= 3) {
+                return switch (args.length) {
+                    case 0 -> e.context.call(s1, List.of());
+                    case 1 -> e.context.call(s1, List.of(args[0].runNullable(e)));
+                    case 2 -> e.context.call(s1, List.of(args[0].runNullable(e), args[1].runNullable(e)));
+                    default -> e.context.call(s1, List.of(args[0].runNullable(e), args[1].runNullable(e), args[2].runNullable(e)));
+                };
+            }
+            List<MolangValue> values = new ArrayList<>(args.length);
+            if (isSetAnimation) {
+                MolangValue first = args[0].runNullable(e);
+                if (!(first instanceof MolangValue.TextValue text) || text.value().isEmpty()) return MolangValue.missing();
+                values.add(first);
+            }
+            int used = args.length;
+            if (isPhysics) {
+                if (args.length < 2) throw new MolangException(MolangException.Reason.ARITY, "Expected key and input");
+                MolangValue key = args[0].runNullable(e);
+                if (!(key instanceof MolangValue.TextValue text) || text.value().isEmpty()) return MolangValue.number(0);
+                values.add(key);
+                used = Math.min(used, s1.equals("ysm.first_order") ? 3 : 5);
+            }
+            for (int index = values.size(); index < used; index++) values.add(args[index].runNullable(e));
+            return e.context.call(s1, values);
+        }
     }
 
     private static Node node(Operation operation, Node... children) {
-        return new Node(height(children), K_OP, operation, null, null, 0, null, null, null, null, null, null, null, null);
+        return new Node(height(children), K_OP, true, -1, false, operation, null, null, 0, null, null, null, null, null, null, null, null);
     }
     private static Node nullableNode(NullableOperation operation, Node... children) {
-        return new Node(height(children), K_NULLABLE, null, operation, null, 0, null, null, null, null, null, null, null, null);
+        return new Node(height(children), K_NULLABLE, false, -1, false, null, operation, null, 0, null, null, null, null, null, null, null, null);
     }
     private static Node literalNode(double value) {
-        return new Node(1, K_LITERAL, null, null, null, value, null, null, null, null, null, null, null, null);
+        return new Node(1, K_LITERAL, true, -1, false, null, null, null, value, null, null, null, null, null, null, null, null);
     }
-    private static Node binaryNode(byte kind, Node left, Node right) {
-        return new Node(height(left, right), kind, null, null, null, 0, left, right, null, null, null, null, null, null);
+    private static Node textNode(MolangValue textValue) {
+        return new Node(1, K_TEXT, false, -1, false, null, null, null, 0, null, null, null, null, null, null, null, textValue);
     }
-    private static Node unaryNode(byte kind, Node operand) {
-        return new Node(height(operand), kind, null, null, null, 0, operand, null, null, null, null, null, null, null);
+    private static Node binaryNode(byte kind, boolean alwaysNum, Node left, Node right) {
+        return new Node(height(left, right), kind, alwaysNum, -1, false, null, null, null, 0, left, right, null, null, null, null, null, null);
+    }
+    private static Node unaryNode(byte kind, boolean alwaysNum, Node operand) {
+        return new Node(height(operand), kind, alwaysNum, -1, false, null, null, null, 0, operand, null, null, null, null, null, null, null);
     }
     private static Node leafNamed(byte kind, String s1, String s2, String s3, String writable) {
-        return new Node(1, kind, null, null, writable, 0, null, null, null, null, s1, s2, s3, null);
+        return new Node(1, kind, false, -1, false, null, null, writable, 0, null, null, null, null, s1, s2, s3, null);
     }
     private static Node assignNode(byte kind, Node right, String s1, String s2, String s3) {
-        return new Node(height(right), kind, null, null, null, 0, right, null, null, null, s1, s2, s3, null);
+        return new Node(height(right), kind, right.alwaysNumeric, -1, false, null, null, null, 0, right, null, null, null, s1, s2, s3, null);
     }
     private static Node seqNode(Node[] stmts, MolangValue seed) {
-        return new Node(height(stmts), K_SEQ, null, null, null, 0, null, null, null, stmts, null, null, null, seed);
+        boolean num = stmts.length == 0 ? (seed instanceof MolangValue.NumberValue) : stmts[stmts.length - 1].alwaysNumeric;
+        return new Node(height(stmts), K_SEQ, num, -1, false, null, null, null, 0, null, null, null, stmts, null, null, null, seed);
     }
     private static Node ternaryNode(Node cond, Node yes, Node no) {
         int h = no != null ? height(cond, yes, no) : height(cond, yes);
-        return new Node(h, K_TERNARY, null, null, null, 0, cond, yes, no, null, null, null, null, null);
+        boolean num = no != null && yes.alwaysNumeric && no.alwaysNumeric;
+        return new Node(h, K_TERNARY, num, -1, false, null, null, null, 0, cond, yes, no, null, null, null, null, null);
     }
     private static Node fieldNode(Node owner, String field) {
-        return new Node(height(owner), K_FIELD, null, null, null, 0, owner, null, null, null, field, null, null, null);
+        return new Node(height(owner), K_FIELD, false, -1, false, null, null, null, 0, owner, null, null, null, field, null, null, null);
+    }
+    private static Node mathNode(byte kind, String fn, int mathOp, Node a, Node b, Node c) {
+        int h = c != null ? height(a, b, c) : (b != null ? height(a, b) : height(a));
+        return new Node(h, kind, true, mathOp, false, null, null, null, 0, a, b, c, null, fn, null, null, null);
+    }
+    private static Node callFnNode(String fn, boolean optional, Node[] args) {
+        return new Node(height(args), K_CALL_FN, false, -1, optional, null, null, null, 0, null, null, null, args, fn, null, null, null);
+    }
+    private static Node callQueryNode(String binding, Node[] args) {
+        return new Node(height(args), K_CALL_QUERY, false, -1, false, null, null, null, 0, null, null, null, args, binding, null, null, null);
+    }
+    private static Node loopNode(Node count, Node body) {
+        return new Node(height(count, body), K_LOOP, false, -1, false, null, null, null, 0, count, body, null, null, null, null, null, null);
+    }
+    private static Node flowLeaf(byte kind) {
+        return new Node(1, kind, true, -1, false, null, null, null, 0, null, null, null, null, null, null, null, null);
     }
     private static int height(Node... children) {
         int depth = 1;
@@ -579,7 +1086,7 @@ public final class MolangProgram {
             default -> throw new AssertionError(name);
         };
     }
-    private static double angle(double input) {
+    static double angle(double input) {
         double result = input % 360;
         return result >= 180 ? result - 360 : result < -180 ? result + 360 : result;
     }
@@ -735,11 +1242,9 @@ public final class MolangProgram {
                         }
                     } else if (scope == 'c') {
                         if (firstDot < 0) {
-                            left = nullableNode(e -> { MolangValue v = right.runNullable(e); e.context.contextVariableSimple(varName, v); return v; }, right);
+                            left = assignNode(K_ASSIGN_CTX_SIMPLE, right, varName, null, null);
                         } else if (firstDot == lastDot) {
-                            String p = varName.substring(0, firstDot);
-                            String ch = varName.substring(firstDot + 1);
-                            left = nullableNode(e -> { MolangValue v = right.runNullable(e); e.context.contextVariable2(varName, p, ch, v, e.depth); return v; }, right);
+                            left = assignNode(K_ASSIGN_CTX_2, right, varName, varName.substring(0, firstDot), varName.substring(firstDot + 1));
                         } else {
                             left = nullableNode(e -> { MolangValue v = right.runNullable(e); e.context.contextVariable(varName, v); return v; }, right);
                         }
@@ -753,25 +1258,22 @@ public final class MolangProgram {
                         }
                     }
                 } else if (op.equals("??")) {
-                    left = nullableNode(e -> {
-                        MolangValue value = first.runNullable(e);
-                        return value == MolangValue.missing() ? right.runNullable(e) : value;
-                    }, first, right);
+                    left = binaryNode(K_COALESCE, false, first, right);
                 } else {
                     left = switch (op) {
-                        case "+" -> binaryNode(K_ADD, first, right);
-                        case "-" -> binaryNode(K_SUB, first, right);
-                        case "*" -> binaryNode(K_MUL, first, right);
-                        case "/" -> binaryNode(K_DIV, first, right);
-                        case "%" -> node(e -> { double a = first.run(e); double b = right.run(e); return b == 0 ? 0 : a % b; }, first, right);
-                        case "&&" -> nullableNode(e -> MolangValue.bool(first.runNullable(e).truth() && right.runNullable(e).truth()), first, right);
-                        case "||" -> nullableNode(e -> MolangValue.bool(first.runNullable(e).truth() || right.runNullable(e).truth()), first, right);
-                        case "<" -> nullableNode(e -> MolangValue.bool(first.runNullable(e).number() < right.runNullable(e).number()), first, right);
-                        case "<=" -> nullableNode(e -> MolangValue.bool(first.runNullable(e).number() <= right.runNullable(e).number()), first, right);
-                        case ">" -> nullableNode(e -> MolangValue.bool(first.runNullable(e).number() > right.runNullable(e).number()), first, right);
-                        case ">=" -> nullableNode(e -> MolangValue.bool(first.runNullable(e).number() >= right.runNullable(e).number()), first, right);
-                        case "==" -> nullableNode(e -> MolangValue.bool(valuesEqual(first.runNullable(e), right.runNullable(e))), first, right);
-                        case "!=" -> nullableNode(e -> MolangValue.bool(!valuesEqual(first.runNullable(e), right.runNullable(e))), first, right);
+                        case "+" -> binaryNode(K_ADD, true, first, right);
+                        case "-" -> binaryNode(K_SUB, true, first, right);
+                        case "*" -> binaryNode(K_MUL, true, first, right);
+                        case "/" -> binaryNode(K_DIV, true, first, right);
+                        case "%" -> binaryNode(K_MOD, true, first, right);
+                        case "&&" -> binaryNode(K_AND, false, first, right);
+                        case "||" -> binaryNode(K_OR, false, first, right);
+                        case "<" -> binaryNode(K_LT, false, first, right);
+                        case "<=" -> binaryNode(K_LE, false, first, right);
+                        case ">" -> binaryNode(K_GT, false, first, right);
+                        case ">=" -> binaryNode(K_GE, false, first, right);
+                        case "==" -> binaryNode(K_EQ, false, first, right);
+                        case "!=" -> binaryNode(K_NE, false, first, right);
                         default -> throw new AssertionError(op);
                     };
                 }
@@ -838,32 +1340,32 @@ public final class MolangProgram {
                 String op = token;
                 next();
                 Node value = expression(10);
-                if (op.equals("!")) return nullableNode(e -> MolangValue.bool(!value.runNullable(e).truth()), value);
-                if (op.equals("-")) return unaryNode(K_NEG, value);
-                return node(e -> value.run(e), value);
+                if (op.equals("!")) return unaryNode(K_NOT, false, value);
+                if (op.equals("-")) return unaryNode(K_NEG, true, value);
+                return unaryNode(K_POS, true, value);
             }
             if (accept("return")) {
                 Node value = token.equals(";") || token.equals("}") || token.isEmpty() ? literalNode(0) : expression(0);
-                return nullableNode(e -> { MolangValue result = value.runNullable(e); e.flow = Flow.RETURN; return result; }, value);
+                return unaryNode(K_RETURN, false, value);
             }
             if (token.equals("break") || token.equals("continue")) {
                 if (loops == 0) throw syntax("Loop control outside loop", position);
-                Flow flow = token.equals("break") ? Flow.BREAK : Flow.CONTINUE;
+                byte kind = token.equals("break") ? K_BREAK : K_CONTINUE;
                 next();
-                return node(e -> { e.flow = flow; return 0; });
+                return flowLeaf(kind);
             }
             if (token.isEmpty()) throw syntax("Expected expression", position);
             String name = token;
             if(name.charAt(0)=='\'' || name.charAt(0)=='"') {
                 MolangValue textValue = MolangValue.text(name.substring(1, name.length() - 1));
                 next();
-                return nullableNode(e -> textValue);
+                return textNode(textValue);
             }
             int start = position;
             next();
             if(name.equals("args")) {
                 require("["); Node index=expression(0); require("]");
-                return nullableNode(e -> e.context.argument(Math.max(0,(int)index.run(e))),index);
+                return unaryNode(K_ARG, false, index);
             }
             if (Character.isDigit(name.charAt(0)) || name.charAt(0) == '.') {
                 try {
@@ -881,19 +1383,7 @@ public final class MolangProgram {
                     Node body;
                     try { body = expression(0); } finally { loops--; }
                     require(")");
-                    return nullableNode(e -> {
-                        long times = (long) Math.max(0, Math.floor(count.run(e)));
-                        MolangValue result = MolangValue.number(0);
-                        ScriptBudget budget = e.context.budget();
-                        for (long iteration = 0; iteration < times; iteration++) {
-                            budget.stepFast(e.depth);
-                            result = body.runNullable(e);
-                            if (e.flow == Flow.RETURN) return result;
-                            if (e.flow == Flow.BREAK) { e.flow = Flow.NONE; break; }
-                            e.flow = Flow.NONE;
-                        }
-                        return result;
-                    }, count, body);
+                    return loopNode(count, body);
                 }
                 List<Node> arguments = new ArrayList<>();
                 if (!token.equals(")")) {
@@ -910,84 +1400,23 @@ public final class MolangProgram {
                     if (arity == null) throw unsupported("Unsupported math function: " + name, start);
                     if (arity != args.length) throw new MolangException(MolangException.Reason.ARITY, "Wrong arity: " + name);
                     return switch (args.length) {
-                        case 1 -> { Node a0 = args[0]; yield node(e -> math1(function, a0.run(e)), a0); }
-                        case 2 -> { Node a0 = args[0], a1 = args[1]; yield node(e -> math2(function, a0.run(e), a1.run(e), e), a0, a1); }
-                        case 3 -> { Node a0 = args[0], a1 = args[1], a2 = args[2]; yield node(e -> math3(function, a0.run(e), a1.run(e), a2.run(e), e), a0, a1, a2); }
+                        case 1 -> mathNode(K_MATH1, function, MolangBytecode.math1Id(function), args[0], null, null);
+                        case 2 -> mathNode(K_MATH2, function, MolangBytecode.math2Id(function), args[0], args[1], null);
+                        case 3 -> mathNode(K_MATH3, function, MolangBytecode.math3Id(function), args[0], args[1], args[2]);
                         default -> throw new AssertionError(name);
                     };
                 }
                 if (name.startsWith("query.") || name.startsWith("q.") || name.startsWith("ysm.") || name.startsWith("ctrl.") || name.startsWith("tlm.")) {
                     String binding=name.startsWith("q.")?"query."+name.substring(2):name;
                     MolangContext.checkArity(binding,args.length);
-                    boolean isSetAnimation = binding.equals("ctrl.set_animation");
-                    boolean isPhysics = binding.equals("ysm.first_order") || binding.equals("ysm.second_order");
-                    if (!isSetAnimation && !isPhysics && args.length <= 3) {
-                        return switch (args.length) {
-                            case 0 -> nullableNode(e -> {
-                                MolangValue suppressed = e.context.suppressedEffect(binding);
-                                return suppressed != null ? suppressed : e.context.call(binding, List.of());
-                            });
-                            case 1 -> {
-                                Node a0 = args[0];
-                                yield nullableNode(e -> {
-                                    MolangValue suppressed = e.context.suppressedEffect(binding);
-                                    return suppressed != null ? suppressed : e.context.call(binding, List.of(a0.runNullable(e)));
-                                }, a0);
-                            }
-                            case 2 -> {
-                                Node a0 = args[0], a1 = args[1];
-                                yield nullableNode(e -> {
-                                    MolangValue suppressed = e.context.suppressedEffect(binding);
-                                    return suppressed != null ? suppressed : e.context.call(binding, List.of(a0.runNullable(e), a1.runNullable(e)));
-                                }, a0, a1);
-                            }
-                            default -> {
-                                Node a0 = args[0], a1 = args[1], a2 = args[2];
-                                yield nullableNode(e -> {
-                                    MolangValue suppressed = e.context.suppressedEffect(binding);
-                                    return suppressed != null ? suppressed : e.context.call(binding, List.of(a0.runNullable(e), a1.runNullable(e), a2.runNullable(e)));
-                                }, a0, a1, a2);
-                            }
-                        };
-                    }
-                    return nullableNode(e -> {
-                        MolangValue suppressed=e.context.suppressedEffect(binding);
-                        if(suppressed!=null) return suppressed;
-                        List<MolangValue> values=new ArrayList<>(args.length);
-                        if(isSetAnimation) {
-                            MolangValue first=args[0].runNullable(e);
-                            if(!(first instanceof MolangValue.TextValue text)||text.value().isEmpty())return MolangValue.missing();
-                            values.add(first);
-                        }
-                        int used=args.length;
-                        if(isPhysics) {
-                            if(args.length<2) throw new MolangException(MolangException.Reason.ARITY,"Expected key and input");
-                            MolangValue key=args[0].runNullable(e);
-                            if(!(key instanceof MolangValue.TextValue text) || text.value().isEmpty()) return MolangValue.number(0);
-                            values.add(key); used=Math.min(used,binding.equals("ysm.first_order")?3:5);
-                        }
-                        for(int index=values.size();index<used;index++) values.add(args[index].runNullable(e));
-                        return e.context.call(binding,values);
-                    },args);
+                    return callQueryNode(binding, args);
                 }
                 if (!name.startsWith("function.") && !name.startsWith("f.") && !name.startsWith("fn.")) {
                     throw unsupported("Unsupported function: " + name, start);
                 }
                 boolean optionalFn = name.startsWith("fn.");
                 String function = name.substring(name.indexOf('.') + 1);
-                return nullableNode(e -> {
-                    MolangProgram program = optionalFn ? e.context.findFunction(function) : null;
-                    // Optional fn.* calls with no registered implementation are absent values. Resolve
-                    // that absence before evaluating arguments so their side effects cannot leak.
-                    if (optionalFn && program == null) return MolangValue.missing();
-                    MolangValue[] positional = args.length == 0 ? EMPTY_VALUES : new MolangValue[args.length];
-                    for (int i = 0; i < args.length; i++) positional[i] = args[i].runNullable(e);
-                    if (program == null) program = e.context.function(function);
-                    ScriptBudget budget = e.context.budget();
-                    budget.enterFunction(e.depth);
-                    try { return program.evaluateValueLeased(e.context.invocation(positional), e.depth); }
-                    finally { budget.leaveFunction(e.depth); }
-                }, args);
+                return callFnNode(function, optionalFn, args);
             }
             if (name.equals("true")) return literalNode(1);
             if (name.equals("false")) return literalNode(0);
@@ -1012,28 +1441,21 @@ public final class MolangProgram {
             int lastDot = firstDot < 0 ? -1 : field.lastIndexOf('.');
             return switch (namespace) {
                 case "query", "q" -> leafNamed(K_QUERY, field, null, null, null);
-                case "ysm", "ctrl", "tlm" -> {
-                    String boundName = namespace + "." + field;
-                    yield nullableNode(e -> e.context.boundValue(boundName));
-                }
+                case "ysm", "ctrl", "tlm" -> leafNamed(K_BOUND, namespace + "." + field, null, null, null);
                 case "context", "c" -> {
-                    NullableOperation op;
-                    if (firstDot < 0) op = e -> e.context.contextVariableSimple(field);
-                    else if (firstDot == lastDot) {
-                        String p = field.substring(0, firstDot), ch = field.substring(firstDot + 1);
-                        op = e -> e.context.contextVariable2(field, p, ch);
-                    } else op = e -> e.context.contextVariable(field);
-                    yield new Node(1, K_NULLABLE, null, op, "c." + field, 0, null, null, null, null, null, null, null, null);
+                    if (firstDot < 0) yield leafNamed(K_CTX_SIMPLE, field, null, null, "c." + field);
+                    if (firstDot == lastDot) yield leafNamed(K_CTX_2, field, field.substring(0, firstDot), field.substring(firstDot + 1), "c." + field);
+                    yield new Node(1, K_NULLABLE, false, -1, false, null, e -> e.contextVariable(field), "c." + field, 0, null, null, null, null, null, null, null, null);
                 }
                 case "variable", "v" -> {
                     if (firstDot < 0) yield leafNamed(K_VAR_SIMPLE, field, null, null, "v." + field);
                     if (firstDot == lastDot) yield leafNamed(K_VAR_2, field, field.substring(0, firstDot), field.substring(firstDot + 1), "v." + field);
-                    yield new Node(1, K_NULLABLE, null, e -> e.context.variable(field), "v." + field, 0, null, null, null, null, null, null, null, null);
+                    yield new Node(1, K_NULLABLE, false, -1, false, null, e -> e.context.variable(field), "v." + field, 0, null, null, null, null, null, null, null, null);
                 }
                 case "temp", "t" -> {
                     if (firstDot < 0) yield leafNamed(K_TEMP_SIMPLE, field, null, null, "t." + field);
                     if (firstDot == lastDot) yield leafNamed(K_TEMP_2, field, field.substring(0, firstDot), field.substring(firstDot + 1), "t." + field);
-                    yield new Node(1, K_NULLABLE, null, e -> e.tempDotted(field), "t." + field, 0, null, null, null, null, null, null, null, null);
+                    yield new Node(1, K_NULLABLE, false, -1, false, null, e -> e.tempDotted(field), "t." + field, 0, null, null, null, null, null, null, null, null);
                 }
                 default -> throw unsupported("Unsupported namespace: " + namespace, start);
             };

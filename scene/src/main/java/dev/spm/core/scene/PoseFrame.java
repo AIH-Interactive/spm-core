@@ -14,7 +14,7 @@ public record PoseFrame(long instanceId,long generation,long frameId,long step,d
                 || !Double.isFinite(animationTimeSeconds) || animationTimeSeconds<0 || !Double.isFinite(interpolation)
                 || interpolation<0 || interpolation>=1 || droppedSteps<0) throw new IllegalArgumentException("Invalid pose frame identity/time");
         Objects.requireNonNull(animation); Objects.requireNonNull(pose);
-        variables=Map.copyOf(MolangContext.numericCopy(variables));
+        if (!(variables instanceof VarStore.NumericView)) variables=Map.copyOf(MolangContext.numericCopy(variables));
         effects=List.copyOf(effects);
     }
 }

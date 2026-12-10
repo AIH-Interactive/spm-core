@@ -84,9 +84,7 @@ final class ControllerRuntime<P> {
             any |= finished;
             all &= finished;
         }
-        return context.overlayKnown(Map.of("state_time", elapsed, "anim_time", elapsed,
-                "any_animation_finished", any || !applied ? 1.0 : 0.0,
-                "all_animations_finished", all ? 1.0 : 0.0));
+        return context.overlayControllerState(elapsed, any || !applied, all);
     }
     void initialize(MolangContext context, List<EffectTimeline.Pending> effects) {
         state = definition.initialState();
@@ -101,8 +99,7 @@ final class ControllerRuntime<P> {
     void tick(long step, MolangContext context, List<EffectTimeline.Pending> effects) {
         currentStep = step;
         ScriptBudget budget = context.budget();
-        Set<String> visited = new HashSet<>();
-        visited.add(state);
+        Set<String> visited = null;
         boolean transitioned = false;
         MolangContext lastSourceContext = null;
         while (true) {
@@ -117,8 +114,14 @@ final class ControllerRuntime<P> {
             }
             if (selected == null || selected.target().equals(state)) break;
             ControllerDefinition.State target = definition.states().get(selected.target());
-            if (target.animations().isEmpty() && !visited.add(selected.target())) {
-                throw new MolangException(MolangException.Reason.CONTROLLER_CYCLE, "Empty controller state cycle at " + selected.target());
+            if (target.animations().isEmpty()) {
+                if (visited == null) {
+                    visited = new HashSet<>(4);
+                    visited.add(state);
+                }
+                if (!visited.add(selected.target())) {
+                    throw new MolangException(MolangException.Reason.CONTROLLER_CYCLE, "Empty controller state cycle at " + selected.target());
+                }
             }
             execution.exitSounds(state,step,sourceContext,effects);
             execution.beforeExit(active,timeAt(step),step,sourceContext,effects);

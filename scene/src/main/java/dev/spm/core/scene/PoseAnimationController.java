@@ -18,7 +18,7 @@ public final class PoseAnimationController {
     private long initialSeed;
     public synchronized long generation() { return generation; }
     private MolangState scriptState=new MolangState();
-    public synchronized Map<String,MolangValue> typedVariables() { return scriptState.variables; }
+    public synchronized Map<String,MolangValue> typedVariables() { return scriptState.variables(); }
     private long randomState;
     private long sequence;
     private PoseFrame lastFrame;
@@ -82,17 +82,17 @@ public final class PoseAnimationController {
         context.appendEffects(effects,instanceId,generation,sequence);
         if(!inputs.effectsAllowed()) effects.clear();
         budget.checkCancelled(); var snapshot=candidate.snapshot();
-        PoseFrame frame=new PoseFrame(instanceId,generation,frameId,advance.totalSteps(),advance.totalSteps()/60.0,
-                advance.interpolation(),advance.droppedSteps(),snapshot.state(),snapshot.stateTimeSeconds(),false,candidate.pose(),context.variables(),effects);
-        long nextSequence=Math.addExact(sequence,effects.size());
         MolangState nextScriptState=context.snapshot();
+        PoseFrame frame=new PoseFrame(instanceId,generation,frameId,advance.totalSteps(),advance.totalSteps()/60.0,
+                advance.interpolation(),advance.droppedSteps(),snapshot.state(),snapshot.stateTimeSeconds(),false,candidate.pose(),nextScriptState.numericView(),effects);
+        long nextSequence=Math.addExact(sequence,effects.size());
         clock=candidateClock; controller=candidate; variables=frame.variables(); scriptState=nextScriptState; randomState=context.randomState(); sequence=nextSequence; lastFrame=frame;
-        if(scope!=null) scope.publish(nextScriptState.variables);
+        if(scope!=null) scope.publish(nextScriptState.varStore);
         return frame;
     }
     public synchronized void reset() {
         generation=Math.incrementExact(generation); clock=new FixedStepClock(maximumCatchUp);
-        scriptState=scope==null?new MolangState():new MolangState(scope.variables(),new MolangPhysics()); variables=Map.of(); randomState=initialSeed;
+        scriptState=scope==null?new MolangState():new MolangState(scope.store(),new MolangPhysics()); variables=Map.of(); randomState=initialSeed;
         sequence=0; lastFrame=null; controller=initialController.copy();
     }
     /**
@@ -101,9 +101,9 @@ public final class PoseAnimationController {
      * springs are advanced once per frame.
      */
     private MolangState priorState() {
-        return scope==null?scriptState:new MolangState(scope.variables(),scriptState.physics);
+        return scope==null?scriptState:new MolangState(scope.store(),scriptState.physics);
     }
     private static MolangContext at(MolangContext context,long step) {
-        return context.overlayKnown(Map.of("life_time",step/60.0,"delta_time",1.0/60));
+        return context.overlayStep(step/60.0,1.0/60);
     }
 }

@@ -69,7 +69,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             var playback = playbacks.get(animation.slot());
             if (playback != null) {
                 playback.advance(elapsed, step,
-                        context.overlayKnown(Map.of("animation_finished", finished(animation, elapsed) ? 1.0 : 0.0)),
+                        context.overlayAnimFinished(finished(animation, elapsed)),
                         effects, animation.weight() > 0);
             }
         }
@@ -93,7 +93,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
                      long step, MolangContext context, List<EffectTimeline.Pending> effects) {
         var clip = library.clip(animation.clip().name());
         var playback = playbacks.get(animation.slot());
-        var local = context.overlayKnown(Map.of("animation_finished", finished(animation, end) ? 1.0 : 0.0));
+        var local = context.overlayAnimFinished(finished(animation, end));
         if (playback != null) playback.advance(end, step, local, effects, animation.weight() > 0);
         else if (animation.weight() > 0) PoseClipTimeline.append(clip, start, end, initial, step, local, effects);
     }
@@ -127,8 +127,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
                 var clip = library.clip(animation.clip().name());
                 var playback = playbacks.get(animation.slot());
                 double time = playback == null ? clip.localTime(elapsed) : playback.localTime();
-                var local = context.overlayKnown(Map.of("anim_time", time,
-                        "animation_finished", finished(animation, elapsed) ? 1.0 : 0.0));
+                var local = context.overlayAnimTimeAndFinished(time, finished(animation, elapsed));
                 boolean driven = playback == null
                         ? clip.loop() != PoseAnimationLibrary.Loop.ONCE || elapsed <= clip.duration()
                         : playback.driven(elapsed);
@@ -168,8 +167,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             var playback = playbacks.get(animation.slot());
             double time = playback == null ? clip.localTime(elapsed) : playback.localTime();
             boolean finishedNow = finished(animation, elapsed);
-            var local = context.overlayKnown(Map.of("anim_time", time,
-                    "animation_finished", finishedNow ? 1.0 : 0.0));
+            var local = context.overlayAnimTimeAndFinished(time, finishedNow);
             boolean driven = playback == null
                     ? clip.loop() != PoseAnimationLibrary.Loop.ONCE || elapsed <= clip.duration()
                     : playback.driven(elapsed);

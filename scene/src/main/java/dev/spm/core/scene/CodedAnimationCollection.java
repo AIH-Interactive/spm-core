@@ -47,7 +47,7 @@ public final class CodedAnimationCollection {
         return definitions.stream().map(definition->new CodedPlayback(library,bind.boneCount(),definition.beginningTransitionTicks(),definition.additive(),bind,definition.jsonController())).toList();
     }
     public synchronized long generation() {return generation;}
-    public synchronized Map<String,MolangValue> typedVariables() {return scripts.variables;}
+    public synchronized Map<String,MolangValue> typedVariables() {return scripts.variables();}
     public synchronized CodedPoseFrame evaluate(long frameId,long nowNanos,SceneInputs inputs,ScriptBudget budget) {
         if(frameId<0||lastFrame!=null&&frameId<lastFrame.frameId())throw new IllegalArgumentException("Frame id must increase");
         if(lastFrame!=null&&frameId==lastFrame.frameId())return lastFrame;
@@ -71,7 +71,7 @@ public final class CodedAnimationCollection {
         boolean applyOneShot=true;
         if(lastFrame==null){context.initializeHooks();pulse(0,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,true);applyOneShot=false;}
         for(int offset=advance.executedSteps()-1;offset>=0;offset--){pulse(advance.totalSteps()-offset,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,applyOneShot);applyOneShot=false;}
-        var finalContext=context.overlayKnown(Map.of("life_time",advance.totalSteps()/60.0));finalContext.afterFrameHooks();finalContext.flushDeferred();
+        var finalContext=context.overlayLifeTime(advance.totalSteps()/60.0);finalContext.afterFrameHooks();finalContext.flushDeferred();
         var snapshots=new ArrayList<CodedControllerSnapshot>(nextMembers.size());
         budget.steps(nextMembers.size());
         for(int index=0;index<nextMembers.size();index++) {
@@ -86,21 +86,21 @@ public final class CodedAnimationCollection {
         var effects=new ArrayList<EffectCommand>();context.appendEffects(effects,instanceId,generation,sequence);
         if(!inputs.effectsAllowed())effects.clear();
         long nextSequence=Math.addExact(sequence,effects.size());
-        var frame=new CodedPoseFrame(instanceId,generation,frameId,advance.totalSteps(),advance.totalSteps()/60.0,pose,context.variables(),snapshots,effects);
         var nextScripts=context.snapshot();long nextRandom=context.randomState();budget.checkCancelled();
+        var frame=new CodedPoseFrame(instanceId,generation,frameId,advance.totalSteps(),advance.totalSteps()/60.0,pose,nextScripts.numericView(),snapshots,effects);
         clock=nextClock;members=nextMembers;mixer=nextMixer;scripts=nextScripts;random=nextRandom;sequence=nextSequence;lastFrame=frame;publish(nextScripts);return frame;
     }
     /** Shared scope variables when attached, with this collection's own physics springs. */
     private MolangState priorState() {
-        return scope==null?scripts:new MolangState(scope.variables(),scripts.physics);
+        return scope==null?scripts:new MolangState(scope.store(),scripts.physics);
     }
     private void pulse(long step,List<CodedPlayback> candidates,MolangContext context,boolean emit,Map<String,CodedControllerCommand> commands,CodedPoseMixer candidateMixer,boolean applyOneShot) {
         candidateMixer.beginPulse();
         double lifeTime = step / 60.0;
-        context=context.overlayKnown(Map.of("life_time",lifeTime,"delta_time",1.0/60));context.beforeStepHooks();
+        context=context.overlayStep(lifeTime,1.0/60);context.beforeStepHooks();
         for(int index=0;index<candidates.size();index++) {
             context.budget().step();var member=candidates.get(index);var definition=definitions.get(index);member.pulseStep=step;member.anchorSource=candidateMixer;
-            var local=context.memberScope(definition.name(),member.contextVariables,member.deferred).overlayKnown(Map.of("life_time",lifeTime,"delta_time",1.0/60,"anim_time",member.localTime,"all_animations_finished",member.finished?1.0:0.0,"any_animation_finished",member.finished?1.0:0.0));
+            var local=context.overlayMember(definition.name(),member.contextVariables,member.deferred,lifeTime,1.0/60,member.localTime,member.finished);
             if (member.tickJson(step, local, emit)) {
                 continue;
             }
@@ -151,8 +151,8 @@ public final class CodedAnimationCollection {
     }
     public synchronized void reset() {
         generation=Math.incrementExact(generation);clock=new FixedStepClock(maximumCatchUp);members=initial();mixer=new CodedPoseMixer(bind);
-        scripts=scope==null?new MolangState():new MolangState(scope.variables(),new MolangPhysics());random=seed;sequence=0;lastFrame=null;
+        scripts=scope==null?new MolangState():new MolangState(scope.store(),new MolangPhysics());random=seed;sequence=0;lastFrame=null;
     }
     /** Publishes the committed candidate state to the shared scope after a successful frame. */
-    private void publish(MolangState committed) { if(scope!=null) scope.publish(committed.variables); }
+    private void publish(MolangState committed) { if(scope!=null) scope.publish(committed.varStore); }
 }
