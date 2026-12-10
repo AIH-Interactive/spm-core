@@ -161,11 +161,13 @@ fn extract(
         if world.iter().any(|v| !v.is_finite()) {
             return Err(Status::NonFinite);
         }
+        // Anchor in the parent frame: exclude this bone's own animated translation
+        // (matching BoneEvaluator.java and YSM locator writer semantics).
         let mut locator = [0.; 3];
         for row in 0..3 {
-            let mut value = world[12 + row] as f64;
+            let mut value = parent[12 + row] as f64;
             for axis in 0..3 {
-                value += world[axis * 4 + row] as f64 * b.pivot[axis] as f64;
+                value += parent[axis * 4 + row] as f64 * b.pivot[axis] as f64;
             }
             locator[row] = finite(value)?;
         }

@@ -265,16 +265,26 @@ class NativePackedBoneTest {
             }
             evaluator.evaluate(IDENTITY_ROOT, params, out, state,
                     NativePackedBoneEvaluator.FLOAT_TAIL, Isa.AUTO, false, PACKED_LIGHT);
-            // Bone 2's locator is its world position scaled by 16, and its translation parameter is
-            // negative, so the x coordinate must be finite and negative.
+            // Bone 2's locator is its pivot anchored in bone 1's frame (own animated translation
+            // excluded): bone 1 translates by -1/16 blocks, bone 2's pivot is at x=2 blocks ->
+            // anchor_x = 2 - 1/16 = 31/16 blocks -> state x = -anchor_x * 16 = -31.
             float x = state.getFloat(2 * 16);
             float y = state.getFloat(2 * 16 + 4);
             float z = state.getFloat(2 * 16 + 8);
             assertTrue(Float.isFinite(x) && Float.isFinite(y) && Float.isFinite(z),
                     "locator must be finite");
-            assertTrue(x < 0f, "bone 2 translates along -x, so its locator x must be negative: " + x);
+            assertEquals(-31f, x, 1e-4f, "bone 2 locator must exclude bone 2's own translation");
             assertEquals(0f, y, 1e-4f);
             assertEquals(0f, z, 1e-4f);
+            // Changing bone 2's own animated translation must leave its locator unchanged.
+            params[2 * NativePackedBoneEvaluator.PARAM_STRIDE + 3] = 99f;
+            params[2 * NativePackedBoneEvaluator.PARAM_STRIDE + 4] = -42f;
+            params[2 * NativePackedBoneEvaluator.PARAM_STRIDE + 5] = 17f;
+            evaluator.evaluate(IDENTITY_ROOT, params, out, state,
+                    NativePackedBoneEvaluator.FLOAT_TAIL, Isa.AUTO, false, PACKED_LIGHT);
+            assertEquals(-31f, state.getFloat(2 * 16), 1e-4f);
+            assertEquals(0f, state.getFloat(2 * 16 + 4), 1e-4f);
+            assertEquals(0f, state.getFloat(2 * 16 + 8), 1e-4f);
             // Bones 0 and 1 did not ask for a locator, so their slots keep the sentinel.
             assertEquals((byte) 0x5A, state.get(0), "bone 0 has no locator");
             assertEquals((byte) 0x5A, state.get(16), "bone 1 has no locator");

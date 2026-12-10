@@ -518,6 +518,102 @@ fn locator_write_back_matches_the_reference() {
     );
 }
 
+/// With non-zero animated bone translations, rotation, and non-uniform scale, every supported ISA
+/// and both cached/uncached paths must report the parent-frame anchor and ignore the bone's own
+/// animated translation.
+#[test]
+fn locator_write_back_excludes_own_translation_across_tiers_and_paths() {
+    let (parents, pivots, glow) = fan_skeleton(3, 5);
+    let n = parents.len();
+    let skeleton = CompiledSkeleton::compile(&parents, &pivots, &glow).unwrap();
+    let mut params = params_for(n, 0);
+    for bone in 0..n {
+        let p = bone * BONE_PARAM_STRIDE;
+        params[p + 9] = 0.;
+        params[p + 10] = 0.;
+        params[p + 11] = 1.;
+    }
+    let inputs = reference_inputs(&parents, &pivots, &glow, &params);
+    let expected = reference(&IDENTITY_ROOT, &inputs);
+
+    // Perturb leaf bones' own animated translations and verify their locators do not move.
+    let mut moved_leaf_params = params.clone();
+    let mut leaf_bones = Vec::new();
+    for bone in 0..n {
+        if !parents.contains(&(bone as i32)) {
+            let p = bone * BONE_PARAM_STRIDE;
+            moved_leaf_params[p + 3] += 37.5;
+            moved_leaf_params[p + 4] -= 19.25;
+            moved_leaf_params[p + 5] += 11.75;
+            leaf_bones.push(bone);
+        }
+    }
+    assert!(!leaf_bones.is_empty());
+
+    for isa in ALL {
+        if isa == Isa::Auto || !supported(isa) {
+            continue;
+        }
+        for path in [PackedPath::Cached, PackedPath::Uncached] {
+            let mut state = vec![0_f32; n * 4];
+            let mut out = vec![0_u8; n * PACKED_BONE_STRIDE];
+            let request = PackedRequest {
+                skeleton: &skeleton,
+                root: &IDENTITY_ROOT,
+                params: &params,
+                layout: PackedLayout::FloatTail,
+                pass: BonePassFilter::All,
+                packed_light: 0,
+                full_bright_light: 0,
+                isa,
+                persistent_output: false,
+                path: Some(path),
+            };
+            // SAFETY: all buffers are sized for `n` bones and do not alias.
+            unsafe { evaluate_packed(&request, out.as_mut_ptr(), Some(&mut state)) }.unwrap();
+
+            for bone in 0..n {
+                assert_close(
+                    state[bone * 4],
+                    -expected[bone].locator[0] * 16.,
+                    &format!("{isa:?}/{path:?} bone {bone} locator x"),
+                );
+                assert_close(
+                    state[bone * 4 + 1],
+                    expected[bone].locator[1] * 16.,
+                    &format!("{isa:?}/{path:?} bone {bone} locator y"),
+                );
+                assert_close(
+                    state[bone * 4 + 2],
+                    expected[bone].locator[2] * 16.,
+                    &format!("{isa:?}/{path:?} bone {bone} locator z"),
+                );
+            }
+
+            let mut moved_state = vec![0_f32; n * 4];
+            let moved_request = PackedRequest {
+                params: &moved_leaf_params,
+                ..request
+            };
+            // SAFETY: all buffers are sized for `n` bones and do not alias.
+            unsafe { evaluate_packed(&moved_request, out.as_mut_ptr(), Some(&mut moved_state)) }
+                .unwrap();
+
+            for &bone in &leaf_bones {
+                for axis in 0..3 {
+                    assert_close(
+                        moved_state[bone * 4 + axis],
+                        state[bone * 4 + axis],
+                        &format!(
+                            "{isa:?}/{path:?} leaf {bone} axis {axis} invariant to own translation"
+                        ),
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// A rejected frame must leave the caller's buffer exactly as it was.
 ///
 /// This is the "failed batches must not publish partial output" rule, and it is why the writeback
