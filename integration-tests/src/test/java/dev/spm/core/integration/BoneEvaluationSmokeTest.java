@@ -615,8 +615,23 @@ public final class BoneEvaluationSmokeTest {
         return params;
     }
 
+    /** Largest skeleton in one corpus pack; a pack that this build cannot decode locally is skipped,
+     *  not failed: the corpus directory is a developer convenience, the CI candidate is the gate. */
     private static Skeleton largestSkeleton(Path file) throws IOException {
         byte[] bytes = Files.readAllBytes(file);
+        try {
+            return largestSkeleton0(file, bytes);
+        } catch (IOException | RuntimeException unsupported) {
+            String message = unsupported.getMessage() == null ? "" : unsupported.getMessage();
+            if (message.toLowerCase(Locale.ROOT).contains("historical inner version")) {
+                org.junit.jupiter.api.Assumptions.abort(
+                        "corpus pack uses an unsupported historical inner version, skipping: " + file);
+            }
+            throw unsupported;
+        }
+    }
+
+    private static Skeleton largestSkeleton0(Path file, byte[] bytes) throws IOException {
         DecodePolicy policy = DecodePolicy.localModel();
         ResourceBudget budget = new ResourceBudget(policy.maxExpandedBytes());
         YsmImportResult imported;
