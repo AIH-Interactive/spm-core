@@ -1346,9 +1346,22 @@ unsafe fn compose_one_with(
         let piv_y = skeleton.pivots_y()[bone];
         let piv_z = skeleton.pivots_z()[bone];
         let q = bone * 4;
-        scratch.locators[q] = -(w[9] + w[0] * piv_x + w[3] * piv_y + w[6] * piv_z) * 16.;
-        scratch.locators[q + 1] = (w[10] + w[1] * piv_x + w[4] * piv_y + w[7] * piv_z) * 16.;
-        scratch.locators[q + 2] = (w[11] + w[2] * piv_x + w[5] * piv_y + w[8] * piv_z) * 16.;
+        // Anchor in the PARENT frame: this bone's own animated translation is excluded, matching the
+        // YSM locator writer. Folding it in makes any follower loop over its own pivot unit-gain.
+        let (anchor_x, anchor_y, anchor_z) = if parent < 0 {
+            (piv_x, piv_y, piv_z)
+        } else {
+            let po = level_position[parent as usize] as usize * 16;
+            let pt = &scratch.transforms[po..po + 16];
+            (
+                pt[0] * piv_x + pt[4] * piv_y + pt[8] * piv_z + pt[12],
+                pt[1] * piv_x + pt[5] * piv_y + pt[9] * piv_z + pt[13],
+                pt[2] * piv_x + pt[6] * piv_y + pt[10] * piv_z + pt[14],
+            )
+        };
+        scratch.locators[q] = -anchor_x * 16.;
+        scratch.locators[q + 1] = anchor_y * 16.;
+        scratch.locators[q + 2] = anchor_z * 16.;
         scratch.locator_mask[bone] = 1;
     }
     Ok(())
@@ -2254,9 +2267,22 @@ mod x86 {
                         let py = skeleton.pivots_y()[bone];
                         let pz = skeleton.pivots_z()[bone];
                         let q = bone * 4;
-                        scratch.locators[q] = -(w[9] + w[0] * px + w[3] * py + w[6] * pz) * 16.;
-                        scratch.locators[q + 1] = (w[10] + w[1] * px + w[4] * py + w[7] * pz) * 16.;
-                        scratch.locators[q + 2] = (w[11] + w[2] * px + w[5] * py + w[8] * pz) * 16.;
+                        // Anchor in the PARENT frame: this bone's own animated translation is excluded, matching the
+                        // YSM locator writer. Folding it in makes any follower loop over its own pivot unit-gain.
+                        let (anchor_x, anchor_y, anchor_z) = if parent < 0 {
+                            (px, py, pz)
+                        } else {
+                            let po = level_position[parent as usize] as usize * 16;
+                            let pt = &scratch.transforms[po..po + 16];
+                            (
+                                pt[0] * px + pt[4] * py + pt[8] * pz + pt[12],
+                                pt[1] * px + pt[5] * py + pt[9] * pz + pt[13],
+                                pt[2] * px + pt[6] * py + pt[10] * pz + pt[14],
+                            )
+                        };
+                        scratch.locators[q] = -anchor_x * 16.;
+                        scratch.locators[q + 1] = anchor_y * 16.;
+                        scratch.locators[q + 2] = anchor_z * 16.;
                         scratch.locator_mask[bone] = 1;
                     }
                 }
@@ -3005,9 +3031,22 @@ mod x86 {
                 let py = piv_y[lane];
                 let pz = piv_z[lane];
                 let q = bone * 4;
-                scratch.locators[q] = -(w[9] + w[0] * px + w[3] * py + w[6] * pz) * 16.;
-                scratch.locators[q + 1] = (w[10] + w[1] * px + w[4] * py + w[7] * pz) * 16.;
-                scratch.locators[q + 2] = (w[11] + w[2] * px + w[5] * py + w[8] * pz) * 16.;
+                // Anchor in the PARENT frame: this bone's own animated translation is excluded, matching the
+                // YSM locator writer. Folding it in makes any follower loop over its own pivot unit-gain.
+                let (anchor_x, anchor_y, anchor_z) = if parent < 0 {
+                    (px, py, pz)
+                } else {
+                    let po = level_position[parent as usize] as usize * 16;
+                    let pt = &scratch.transforms[po..po + 16];
+                    (
+                        pt[0] * px + pt[4] * py + pt[8] * pz + pt[12],
+                        pt[1] * px + pt[5] * py + pt[9] * pz + pt[13],
+                        pt[2] * px + pt[6] * py + pt[10] * pz + pt[14],
+                    )
+                };
+                scratch.locators[q] = -anchor_x * 16.;
+                scratch.locators[q + 1] = anchor_y * 16.;
+                scratch.locators[q + 2] = anchor_z * 16.;
                 scratch.locator_mask[bone] = 1;
             }
             // A bone that is itself hidden still gets its matrices composed — its children may be
@@ -3472,9 +3511,22 @@ mod x86 {
                 let py = piv_y[lane];
                 let pz = piv_z[lane];
                 let q = bone * 4;
-                scratch.locators[q] = -(w[9] + w[0] * px + w[3] * py + w[6] * pz) * 16.;
-                scratch.locators[q + 1] = (w[10] + w[1] * px + w[4] * py + w[7] * pz) * 16.;
-                scratch.locators[q + 2] = (w[11] + w[2] * px + w[5] * py + w[8] * pz) * 16.;
+                // Anchor in the PARENT frame: this bone's own animated translation is excluded, matching the
+                // YSM locator writer. Folding it in makes any follower loop over its own pivot unit-gain.
+                let (anchor_x, anchor_y, anchor_z) = if parent < 0 {
+                    (px, py, pz)
+                } else {
+                    let po = level_position[parent as usize] as usize * 16;
+                    let pt = &scratch.transforms[po..po + 16];
+                    (
+                        pt[0] * px + pt[4] * py + pt[8] * pz + pt[12],
+                        pt[1] * px + pt[5] * py + pt[9] * pz + pt[13],
+                        pt[2] * px + pt[6] * py + pt[10] * pz + pt[14],
+                    )
+                };
+                scratch.locators[q] = -anchor_x * 16.;
+                scratch.locators[q + 1] = anchor_y * 16.;
+                scratch.locators[q + 2] = anchor_z * 16.;
                 scratch.locator_mask[bone] = 1;
             }
             if !own_visible {
@@ -4536,11 +4588,22 @@ mod neon {
                 let piv_y = py[lane];
                 let piv_z = pz[lane];
                 let q = bone * 4;
-                scratch.locators[q] = -(w[9] + w[0] * piv_x + w[3] * piv_y + w[6] * piv_z) * 16.;
-                scratch.locators[q + 1] =
-                    (w[10] + w[1] * piv_x + w[4] * piv_y + w[7] * piv_z) * 16.;
-                scratch.locators[q + 2] =
-                    (w[11] + w[2] * piv_x + w[5] * piv_y + w[8] * piv_z) * 16.;
+                // Anchor in the PARENT frame: this bone's own animated translation is excluded, matching the
+                // YSM locator writer. Folding it in makes any follower loop over its own pivot unit-gain.
+                let (anchor_x, anchor_y, anchor_z) = if parent < 0 {
+                    (piv_x, piv_y, piv_z)
+                } else {
+                    let po = level_position[parent as usize] as usize * 16;
+                    let pt = &scratch.transforms[po..po + 16];
+                    (
+                        pt[0] * piv_x + pt[4] * piv_y + pt[8] * piv_z + pt[12],
+                        pt[1] * piv_x + pt[5] * piv_y + pt[9] * piv_z + pt[13],
+                        pt[2] * piv_x + pt[6] * piv_y + pt[10] * piv_z + pt[14],
+                    )
+                };
+                scratch.locators[q] = -anchor_x * 16.;
+                scratch.locators[q + 1] = anchor_y * 16.;
+                scratch.locators[q + 2] = anchor_z * 16.;
                 scratch.locator_mask[bone] = 1;
             }
             // A bone that is itself hidden still gets its matrices composed — its children may be

@@ -18,7 +18,9 @@ class BoneMathTest {
         var state = BoneEvaluator.evaluate(one(1,0,0),pose(new float[] {0,0,HALF_PI},new float[] {0,1,0},new float[] {2,1,1}));
         var output = JavaCpuRenderer.transform(new VertexBatch(new float[] {2,0,0},new float[] {1,1,0},new int[] {0}),state);
         assertArrayEquals(new float[] {1,3,0},output.positions(),EPS);
-        assertArrayEquals(new float[] {1,1,0},state.locatorPositions(),EPS);
+        // Locator reports the anchor in the parent frame: this bone has no parent and its pivot sits at
+        // the origin, so its own animated translation (which moved the vertex to {1,3,0}) is not part of it.
+        assertArrayEquals(new float[] {1,0,0},state.locatorPositions(),EPS);
         assertArrayEquals(new float[] {-0.89442719f,0.4472136f,0},output.normals(),EPS);
     }
     @Test void rotationsAreAppliedXThenYThenZWithoutUnitOrAxisConversion() {
