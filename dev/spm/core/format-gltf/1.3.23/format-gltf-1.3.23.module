@@ -1,0 +1,125 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-gltf",
+    "version": "1.3.23",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.23"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-gltf-1.3.23.jar",
+          "url": "format-gltf-1.3.23.jar",
+          "size": 52390,
+          "sha512": "5bc1ada41ba613f58284b29e77ae7161cfb5d92aa64cd8c3ce6f7296bf3442540b89ab1f022c4e728d2039fba45a6ed7d0b30a4f4264c5089f64d1e1334ed462",
+          "sha256": "c731042bd44fff09b8bcc7e77d2c64c2dc7ced41f6be73e76e1cf07d2da6ea54",
+          "sha1": "3dd433c03c1703cb40290ff1495866e6deffd94c",
+          "md5": "452448047766b56a39ca1afd336971bf"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.3.23"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.23"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-gltf-1.3.23.jar",
+          "url": "format-gltf-1.3.23.jar",
+          "size": 52390,
+          "sha512": "5bc1ada41ba613f58284b29e77ae7161cfb5d92aa64cd8c3ce6f7296bf3442540b89ab1f022c4e728d2039fba45a6ed7d0b30a4f4264c5089f64d1e1334ed462",
+          "sha256": "c731042bd44fff09b8bcc7e77d2c64c2dc7ced41f6be73e76e1cf07d2da6ea54",
+          "sha1": "3dd433c03c1703cb40290ff1495866e6deffd94c",
+          "md5": "452448047766b56a39ca1afd336971bf"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-gltf-1.3.23-sources.jar",
+          "url": "format-gltf-1.3.23-sources.jar",
+          "size": 19007,
+          "sha512": "e5b699f8136a09c3cfc48ff15333b4b5f44ad8be89ea5f7cc7b8dcd02c39e68914e492ec05d7fa37f10ad80291baa411eedc710dc46a6ed4f48535738262855d",
+          "sha256": "65d8a9592eed4f9d133c0aa2f3a2662ac50c1bca4b85d759e34465d134cf55c7",
+          "sha1": "25e2881845dc70110fc402cd7f1d332a2dc54c7d",
+          "md5": "33a33464fbf480963dadebc2674d7024"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-gltf-1.3.23-javadoc.jar",
+          "url": "format-gltf-1.3.23-javadoc.jar",
+          "size": 4150034,
+          "sha512": "0afcc579ea61d243b3339869c75b90b4568db465ecb2b5c68d81fe5f9ad0caff0202671fd396b63f9b30182470bb1626da601a356f90193412e69463bdcb2af8",
+          "sha256": "fac7bc0c300142e0f28842452afc98b36bb351baa72db2882a02a111f8ff656a",
+          "sha1": "b8790d46314b8fc057a340b8de2cfb3d1acec326",
+          "md5": "266fbe50af09fde74b30d010a97e645a"
+        }
+      ]
+    }
+  ]
+}
