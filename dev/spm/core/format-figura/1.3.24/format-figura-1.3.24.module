@@ -1,0 +1,160 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-figura",
+    "version": "1.3.24",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.24"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.3.24"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "script-lua",
+          "version": {
+            "requires": "1.3.24"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-figura-1.3.24.jar",
+          "url": "format-figura-1.3.24.jar",
+          "size": 117459,
+          "sha512": "ffd639795189774fdb003c406cca5e56c149c976ea5d237c515487256b158d0eba37fd96206843870fc43e49111f256c2de9b1eed8d270878bb49a49847fb3e2",
+          "sha256": "0de5f51b9f272c209398ad68581300792c108dfa14ea5f8abdcbaa0e816b9710",
+          "sha1": "ece7376959fa3e28bc8aaccbfcee4170fe233274",
+          "md5": "64fa2ecef0ad17185857a1faaf8c8805"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.3.24"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "format-bbmodel",
+          "version": {
+            "requires": "1.3.24"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.3.24"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.3.24"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "script-lua",
+          "version": {
+            "requires": "1.3.24"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-figura-1.3.24.jar",
+          "url": "format-figura-1.3.24.jar",
+          "size": 117459,
+          "sha512": "ffd639795189774fdb003c406cca5e56c149c976ea5d237c515487256b158d0eba37fd96206843870fc43e49111f256c2de9b1eed8d270878bb49a49847fb3e2",
+          "sha256": "0de5f51b9f272c209398ad68581300792c108dfa14ea5f8abdcbaa0e816b9710",
+          "sha1": "ece7376959fa3e28bc8aaccbfcee4170fe233274",
+          "md5": "64fa2ecef0ad17185857a1faaf8c8805"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-figura-1.3.24-sources.jar",
+          "url": "format-figura-1.3.24-sources.jar",
+          "size": 37805,
+          "sha512": "fcd98a8c517ebd78d53fca5c5461c8beb852691931e9e530b0840f36a0fc0f60d3cbd8a2536196a507ea52572b70d1ce6be2fbe619b1c94db21d4bb3c7455ca8",
+          "sha256": "d0531236e0c0fc7f233c19e31c6f18fc6b1421c885d9d08ece64611811eb8678",
+          "sha1": "80a195a6bf4ba1041c0d78882ba94ae86d65b1f8",
+          "md5": "b8d6df0cc9dfffcfeb1645252e5a14ce"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-figura-1.3.24-javadoc.jar",
+          "url": "format-figura-1.3.24-javadoc.jar",
+          "size": 4180485,
+          "sha512": "b8955d26addff42d918232154d57ffa60e36a6d19924d077deb92f54474a1e7afb8e4c48f4ef518f7b781a1ce64bcb502c018cb198fd1814b675ba3c6f0c673a",
+          "sha256": "a78c63d0dcc17ef0a8e85463d67c93eb74afb9cafeb5b2cb028fbb2ce00a81cd",
+          "sha1": "ef2a61eb6c8f50c81b75cb86ccaae1c0d0c7e175",
+          "md5": "c90e8e219589ee24acc8221d2a5d5a8c"
+        }
+      ]
+    }
+  ]
+}
