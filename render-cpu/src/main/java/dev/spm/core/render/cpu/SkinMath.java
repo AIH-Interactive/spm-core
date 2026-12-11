@@ -7,14 +7,24 @@ final class SkinMath {
     /** Column-major 4x4 product. */
     static float[] multiply(float[] left, float[] right) {
         float[] result = new float[16];
+        multiplyInto(left, 0, right, 0, result, 0);
+        return result;
+    }
+
+    /** Zero-allocation column-major 4x4 product written directly into {@code out[outOff..outOff+15]}. */
+    static void multiplyInto(float[] left, int leftOff, float[] right, int rightOff, float[] out, int outOff) {
         for (int column = 0; column < 4; column++) {
+            int rCol = rightOff + column * 4;
+            int oCol = outOff + column * 4;
+            double r0 = right[rCol], r1 = right[rCol + 1], r2 = right[rCol + 2], r3 = right[rCol + 3];
             for (int row = 0; row < 4; row++) {
-                double value = 0;
-                for (int k = 0; k < 4; k++) value += (double) left[k * 4 + row] * right[column * 4 + k];
-                result[column * 4 + row] = finite(value);
+                double value = (double) left[leftOff + row] * r0
+                        + (double) left[leftOff + 4 + row] * r1
+                        + (double) left[leftOff + 8 + row] * r2
+                        + (double) left[leftOff + 12 + row] * r3;
+                out[oCol + row] = finite(value);
             }
         }
-        return result;
     }
 
     /** Inverse of a nonsingular affine column-major matrix, or null when the matrix is all zeros. */
@@ -57,20 +67,27 @@ final class SkinMath {
 
     /** Inverse transpose, or surviving area cofactors for a collapsed pose, in normal packing. */
     static float[] normalOf(float[] m) {
-        double a = m[0], b = m[4], c = m[8];
-        double d = m[1], e = m[5], f = m[9];
-        double g = m[2], h = m[6], i = m[10];
-        double determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-        double[] cofactor = {e * i - f * h, c * h - b * i, b * f - c * e,
-                f * g - d * i, a * i - c * g, c * d - a * f,
-                d * h - e * g, b * g - a * h, a * e - b * d};
         float[] result = new float[9];
-        // A posed scale can collapse an axis even though its bind was invertible. The cofactors
-        // represent transformed tangent areas: rank two retains the surviving plane normal,
-        // while rank one or zero has no surviving area. No inverse exists in those cases.
-        double divisor = determinant == 0 ? 1 : determinant;
-        for (int k = 0; k < 9; k++) result[k] = finite(cofactor[k] / divisor);
+        normalOfInto(m, 0, result, 0);
         return result;
+    }
+
+    /** Zero-allocation inverse transpose written directly into {@code out[outOff..outOff+8]}. */
+    static void normalOfInto(float[] m, int mOff, float[] out, int outOff) {
+        double a = m[mOff], b = m[mOff + 4], c = m[mOff + 8];
+        double d = m[mOff + 1], e = m[mOff + 5], f = m[mOff + 9];
+        double g = m[mOff + 2], h = m[mOff + 6], i = m[mOff + 10];
+        double determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+        double divisor = determinant == 0 ? 1 : determinant;
+        out[outOff]     = finite((e * i - f * h) / divisor);
+        out[outOff + 1] = finite((c * h - b * i) / divisor);
+        out[outOff + 2] = finite((b * f - c * e) / divisor);
+        out[outOff + 3] = finite((f * g - d * i) / divisor);
+        out[outOff + 4] = finite((a * i - c * g) / divisor);
+        out[outOff + 5] = finite((c * d - a * f) / divisor);
+        out[outOff + 6] = finite((d * h - e * g) / divisor);
+        out[outOff + 7] = finite((b * g - a * h) / divisor);
+        out[outOff + 8] = finite((a * e - b * d) / divisor);
     }
 
     /**
@@ -81,16 +98,20 @@ final class SkinMath {
      * a wrong pose.</p>
      */
     static double[] quaternion(float[] m) {
-        double[] columns = new double[3];
-        for (int column = 0; column < 3; column++) {
-            double x = m[column * 4], y = m[column * 4 + 1], z = m[column * 4 + 2];
-            double length = Math.sqrt(x * x + y * y + z * z);
-            if (length == 0) throw new IllegalArgumentException("Singular skin transform");
-            columns[column] = length;
-        }
-        double r00 = m[0] / columns[0], r10 = m[1] / columns[0], r20 = m[2] / columns[0];
-        double r01 = m[4] / columns[1], r11 = m[5] / columns[1], r21 = m[6] / columns[1];
-        double r02 = m[8] / columns[2], r12 = m[9] / columns[2], r22 = m[10] / columns[2];
+        return quaternionAt(m, 0);
+    }
+
+    static double[] quaternionAt(float[] m, int mOff) {
+        double c0x = m[mOff],     c0y = m[mOff + 1], c0z = m[mOff + 2];
+        double c1x = m[mOff + 4], c1y = m[mOff + 5], c1z = m[mOff + 6];
+        double c2x = m[mOff + 8], c2y = m[mOff + 9], c2z = m[mOff + 10];
+        double l0 = Math.sqrt(c0x * c0x + c0y * c0y + c0z * c0z);
+        double l1 = Math.sqrt(c1x * c1x + c1y * c1y + c1z * c1z);
+        double l2 = Math.sqrt(c2x * c2x + c2y * c2y + c2z * c2z);
+        if (l0 == 0 || l1 == 0 || l2 == 0) throw new IllegalArgumentException("Singular skin transform");
+        double r00 = c0x / l0, r10 = c0y / l0, r20 = c0z / l0;
+        double r01 = c1x / l1, r11 = c1y / l1, r21 = c1z / l1;
+        double r02 = c2x / l2, r12 = c2y / l2, r22 = c2z / l2;
         double determinant = r00 * (r11 * r22 - r12 * r21) - r01 * (r10 * r22 - r12 * r20)
                 + r02 * (r10 * r21 - r11 * r20);
         if (determinant < 0) throw new IllegalArgumentException("Mirrored skin transform");

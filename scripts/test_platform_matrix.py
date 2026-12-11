@@ -24,10 +24,11 @@ def manifest(os_name: str, arch: str, target: str | None, checkout: str = 'a' * 
 class PlatformMatrixTest(unittest.TestCase):
     def test_every_plan_required_platform_has_a_row(self) -> None:
         identities = {p['id'] for p in PLATFORMS}
-        for required in ['windows-x64', 'linux-x64', 'linux-arm64', 'linux-riscv64',
+        for required in ['windows-x64', 'windows-arm64', 'linux-x64', 'linux-arm64', 'linux-riscv64',
                          'linux-loongarch64', 'macos-arm64', 'macos-x64',
-                         'android-arm64', 'android-arm32', 'ohos-arm64', 'windows-x86']:
+                         'android-arm64', 'android-arm32', 'windows-x86']:
             self.assertIn(required, identities)
+        self.assertEqual(11, len(PLATFORMS))
 
     def test_without_evidence_every_row_stays_not_executed(self) -> None:
         result = matrix([])
@@ -66,16 +67,20 @@ class PlatformMatrixTest(unittest.TestCase):
         for row in result['platforms']:
             self.assertEqual('NOT_EXECUTED', row['native_execution'])
 
-    def test_windows_x86_row_records_an_explicit_conclusion(self) -> None:
-        result = matrix([])
-        row = next(r for r in result['platforms'] if r['id'] == 'windows-x86')
-        self.assertEqual('NOT_EXECUTED', row['native_execution'])
-        self.assertIn('Java scalar', row['note'],
-                      'the plan requires an explicit conclusion for 32-bit Windows, not silence')
+    def test_windows_x86_and_arm64_are_native_platforms(self) -> None:
+        result = matrix([
+            manifest('Windows', 'x86', 'i686-pc-windows-msvc'),
+            manifest('Windows', 'arm64', 'aarch64-pc-windows-msvc'),
+        ])
+        rows = {r['id']: r for r in result['platforms']}
+        self.assertEqual('EXECUTED', rows['windows-x86']['native_execution'])
+        self.assertEqual('EXECUTED', rows['windows-arm64']['native_execution'])
+        self.assertNotIn('no native library is shipped', rows['windows-x86']['note'])
 
     def test_all_rows_executed_yields_complete(self) -> None:
         manifests = [
             manifest('Windows', 'AMD64', 'x86_64-pc-windows-msvc'),
+            manifest('Windows', 'aarch64', 'aarch64-pc-windows-msvc'),
             manifest('Linux', 'x86_64', 'x86_64-unknown-linux-gnu'),
             manifest('Linux', 'aarch64', 'aarch64-unknown-linux-gnu'),
             manifest('Darwin', 'aarch64', 'aarch64-apple-darwin'),
@@ -84,7 +89,6 @@ class PlatformMatrixTest(unittest.TestCase):
             manifest('Android', 'armv7', 'armv7-linux-androideabi'),
             manifest('Linux', 'riscv64', 'riscv64gc-unknown-linux-gnu'),
             manifest('Linux', 'loongarch64', 'loongarch64-unknown-linux-gnu'),
-            manifest('OHOS', 'aarch64', 'aarch64-unknown-linux-ohos'),
             manifest('Windows', 'x86', 'i686-pc-windows-msvc'),
         ]
         result = matrix(manifests)

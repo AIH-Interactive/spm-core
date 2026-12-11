@@ -32,8 +32,18 @@ import java.util.Map;
  * not merge two writers that overlap in time.
  */
 public final class MolangVariableScope {
-    private VarStore store = VarStore.EMPTY;
+    private final VarStore layoutTemplate;
+    private VarStore store;
     private Map<String, MolangValue> cachedVariables = Map.of();
+
+    public MolangVariableScope() {
+        this(VarStore.EMPTY);
+    }
+
+    MolangVariableScope(VarStore layoutTemplate) {
+        this.layoutTemplate = layoutTemplate == null ? VarStore.EMPTY : layoutTemplate.freezeCopy();
+        this.store = this.layoutTemplate;
+    }
 
     /** Immutable snapshot of the committed shared variables. */
     public synchronized Map<String, MolangValue> variables() {
@@ -47,7 +57,7 @@ public final class MolangVariableScope {
     synchronized VarStore store() { return store; }
 
     /** Drops every shared variable; the entity-level equivalent of the reference model reset. */
-    public synchronized void clear() { store = VarStore.EMPTY; cachedVariables = Map.of(); }
+    public synchronized void clear() { store = layoutTemplate; cachedVariables = Map.of(); }
 
     /** Publishes one owner's committed snapshot; the snapshot is already immutable and defensive. */
     synchronized void publish(VarStore next) { store = next.freezeCopy(); cachedVariables = null; }
@@ -55,7 +65,24 @@ public final class MolangVariableScope {
     /** Publishes one owner's committed snapshot; the snapshot is already immutable and defensive. */
     synchronized void publish(Map<String, MolangValue> next) {
         Map<String, MolangValue> copy = Map.copyOf(next);
-        store = VarStore.fromFrozenTypedMap(copy);
+        if (copy.isEmpty()) {
+            store = layoutTemplate;
+        } else if (layoutTemplate.isEmpty() && layoutTemplate != VarStore.EMPTY) {
+            VarStore working = layoutTemplate.mutableCopy();
+            copy.forEach((k, v) -> {
+                String normalized = k.toLowerCase(java.util.Locale.ROOT);
+                int hash = VarStore.mixHash(normalized);
+                if (v instanceof MolangValue.NumberValue nv) {
+                    working.setSimpleNumberSlot(normalized, hash, nv.value());
+                } else if (v != MolangValue.Missing.INSTANCE) {
+                    working.setSimpleValueSlot(normalized, hash, v,
+                            new ScriptBudget(4096, 16, new dev.spm.core.api.CancellationToken()));
+                }
+            });
+            store = working.freezeCopy();
+        } else {
+            store = VarStore.fromFrozenTypedMap(copy);
+        }
         cachedVariables = copy;
     }
 

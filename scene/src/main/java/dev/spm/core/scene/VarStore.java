@@ -146,9 +146,47 @@ final class VarStore {
         return fromTypedMap(source).freezeInPlace();
     }
 
+    /**
+     * Creates a frozen {@link VarStore} with pre-allocated empty slots for all statically known
+     * {@code v.*} variable names so every entity instance derived via {@link #mutableCopy()} shares
+     * an identical {@link #layoutToken} and hits pre-bound {@link MolangBytecode} slots on frame 0.
+     */
+    static VarStore createLayoutTemplate(java.util.Collection<String> variableNames) {
+        if (variableNames == null || variableNames.isEmpty()) return EMPTY;
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>(variableNames.size());
+        for (String raw : variableNames) {
+            if (raw == null || raw.isEmpty()) continue;
+            String normalized = raw.toLowerCase(Locale.ROOT);
+            unique.add(normalized);
+            if (unique.size() >= MAX_CAPACITY) break;
+        }
+        if (unique.isEmpty()) return EMPTY;
+        int n = unique.size();
+        int cap = Math.min(MAX_CAPACITY, Math.max(8, nextPowerOfTwo(n)));
+        int tableLen = Math.max(16, nextPowerOfTwo(n * 2));
+        Object tok = new Object();
+        VarStore store = new VarStore(
+                new String[cap], new int[cap], new byte[cap], new double[cap], new MolangValue[cap],
+                new int[tableLen], 0, 0, 0, 0, null, false, false, false, tok, tok);
+        int mask = tableLen - 1;
+        int slot = 0;
+        for (String key : unique) {
+            int hash = mixHash(key);
+            store.keys[slot] = key;
+            store.keyHashes[slot] = hash;
+            int idx = hash & mask;
+            while (store.table[idx] != 0) idx = (idx + 1) & mask;
+            store.table[idx] = slot + 1;
+            slot++;
+        }
+        store.slotCount = slot;
+        store.usedTableSlots = slot;
+        return store.freezeInPlace();
+    }
+
     /** Returns an immutable snapshot safe to share across frames and threads without further writes. */
     VarStore freezeCopy() {
-        if (liveCount == 0) return EMPTY;
+        if (slotCount == 0) return EMPTY;
         if (frozen) return this;
         this.keysShared = true;
         this.dottedShared = true;
@@ -172,7 +210,7 @@ final class VarStore {
     }
 
     private VarStore freezeInPlace() {
-        if (liveCount == 0) return EMPTY;
+        if (slotCount == 0) return EMPTY;
         return new VarStore(
                 this.keys, this.keyHashes, this.tags, this.numbers, this.objects,
                 this.table, this.slotCount, this.liveCount, this.usedTableSlots,
@@ -181,7 +219,7 @@ final class VarStore {
 
     /** Returns a mutable working copy of this store (safe to call concurrently on a frozen store). */
     VarStore mutableCopy() {
-        if (liveCount == 0) return createEmpty();
+        if (slotCount == 0) return createEmpty();
         if (!frozen) {
             this.keysShared = true;
             this.dottedShared = true;

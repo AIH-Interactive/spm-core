@@ -44,6 +44,78 @@ public final class FiguraAvatarRuntime {
                     Objects.requireNonNull(playerName), "00000000-0000-0000-0000-000000000000", true,
                     0.0, 0f, 60f, "minecraft:air", "minecraft:air");
         }
+
+        public static Builder builder() {
+            return new Builder();
+        }
+
+        public Builder toBuilder() {
+            return new Builder()
+                    .position(x, y, z)
+                    .velocity(velX, velY, velZ)
+                    .rotation(yaw, pitch, bodyYaw)
+                    .health(health, maxHealth)
+                    .crouching(crouching).sprinting(sprinting).swimming(swimming).flying(flying)
+                    .onGround(onGround).swingingArm(swingingArm)
+                    .playerName(playerName).playerUuid(playerUuid).isHost(isHost)
+                    .worldTime(worldTime).rainGradient(rainGradient).fps(fps)
+                    .mainHandItem(mainHandItem).offHandItem(offHandItem);
+        }
+
+        /** Transitional builder for {@link HostSnapshot} while keeping the 25-argument record constructor intact. */
+        public static final class Builder {
+            private double x, y, z;
+            private double velX, velY, velZ;
+            private float yaw, pitch, bodyYaw;
+            private float health = 20f, maxHealth = 20f;
+            private boolean crouching, sprinting, swimming, flying;
+            private boolean onGround = true, swingingArm;
+            private String playerName = "Player";
+            private String playerUuid = "00000000-0000-0000-0000-000000000000";
+            private boolean isHost = true;
+            private double worldTime;
+            private float rainGradient;
+            private float fps = 60f;
+            private String mainHandItem = "minecraft:air";
+            private String offHandItem = "minecraft:air";
+
+            public Builder position(double x, double y, double z) { this.x = x; this.y = y; this.z = z; return this; }
+            public Builder x(double x) { this.x = x; return this; }
+            public Builder y(double y) { this.y = y; return this; }
+            public Builder z(double z) { this.z = z; return this; }
+            public Builder velocity(double vx, double vy, double vz) { this.velX = vx; this.velY = vy; this.velZ = vz; return this; }
+            public Builder velX(double velX) { this.velX = velX; return this; }
+            public Builder velY(double velY) { this.velY = velY; return this; }
+            public Builder velZ(double velZ) { this.velZ = velZ; return this; }
+            public Builder rotation(float yaw, float pitch, float bodyYaw) { this.yaw = yaw; this.pitch = pitch; this.bodyYaw = bodyYaw; return this; }
+            public Builder yaw(float yaw) { this.yaw = yaw; return this; }
+            public Builder pitch(float pitch) { this.pitch = pitch; return this; }
+            public Builder bodyYaw(float bodyYaw) { this.bodyYaw = bodyYaw; return this; }
+            public Builder health(float health, float maxHealth) { this.health = health; this.maxHealth = maxHealth; return this; }
+            public Builder health(float health) { this.health = health; return this; }
+            public Builder maxHealth(float maxHealth) { this.maxHealth = maxHealth; return this; }
+            public Builder crouching(boolean crouching) { this.crouching = crouching; return this; }
+            public Builder sprinting(boolean sprinting) { this.sprinting = sprinting; return this; }
+            public Builder swimming(boolean swimming) { this.swimming = swimming; return this; }
+            public Builder flying(boolean flying) { this.flying = flying; return this; }
+            public Builder onGround(boolean onGround) { this.onGround = onGround; return this; }
+            public Builder swingingArm(boolean swingingArm) { this.swingingArm = swingingArm; return this; }
+            public Builder playerName(String playerName) { this.playerName = Objects.requireNonNull(playerName); return this; }
+            public Builder playerUuid(String playerUuid) { this.playerUuid = Objects.requireNonNull(playerUuid); return this; }
+            public Builder isHost(boolean isHost) { this.isHost = isHost; return this; }
+            public Builder worldTime(double worldTime) { this.worldTime = worldTime; return this; }
+            public Builder rainGradient(float rainGradient) { this.rainGradient = rainGradient; return this; }
+            public Builder fps(float fps) { this.fps = fps; return this; }
+            public Builder mainHandItem(String mainHandItem) { this.mainHandItem = Objects.requireNonNull(mainHandItem); return this; }
+            public Builder offHandItem(String offHandItem) { this.offHandItem = Objects.requireNonNull(offHandItem); return this; }
+
+            public HostSnapshot build() {
+                return new HostSnapshot(
+                        x, y, z, velX, velY, velZ, yaw, pitch, bodyYaw,
+                        health, maxHealth, crouching, sprinting, swimming, flying, onGround, swingingArm,
+                        playerName, playerUuid, isHost, worldTime, rainGradient, fps, mainHandItem, offHandItem);
+            }
+        }
     }
 
     public record VanillaPartState(boolean visible, float[] rotDeg, float[] posPixels, float[] scale) {
@@ -114,6 +186,19 @@ public final class FiguraAvatarRuntime {
             "HAT", "JACKET", "LEFT_SLEEVE", "RIGHT_SLEEVE", "LEFT_PANTS", "RIGHT_PANTS",
             "CAPE", "ELYTRA", "ARMOR", "HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS");
 
+    private static final List<String> STANDARD_EVENTS = List.of(
+            "ENTITY_INIT", "TICK", "WORLD_TICK", "RENDER", "POST_RENDER",
+            "WORLD_RENDER", "POST_WORLD_RENDER", "CHAT_SEND_MESSAGE", "CHAT_RECEIVE_MESSAGE",
+            "SKULL_RENDER", "MOUSE_SCROLL", "MOUSE_MOVE", "MOUSE_PRESS", "KEY_PRESS",
+            "CHAR_TYPED", "USE_ITEM", "ITEM_RENDER", "ARROW_RENDER", "TRIDENT_RENDER",
+            "ON_PLAY_SOUND", "RESOURCE_RELOAD", "DAMAGE", "TOTEM", "FALL_DAMAGE");
+
+    private static final int COSMETIC_STATE_MAX_ENTRIES = 256;
+    private static final int COSMETIC_STATE_MAX_ENTRY_BYTES = 4096;
+    private static final int COSMETIC_STATE_MAX_TOTAL_BYTES = 65536;
+
+    private record EventEntry(LuaFunction fn, String name) {}
+
     private final LuaBudget budget;
     private final ScriptBudget animBudget;
     private final LuaVm vm;
@@ -121,7 +206,10 @@ public final class FiguraAvatarRuntime {
     private final List<String> autoScripts;
     private final List<ModelState> models;
     private final Map<String, MutableVanillaPart> vanillaParts = new LinkedHashMap<>();
-    private final Map<String, List<LuaFunction>> events = new LinkedHashMap<>();
+    private final Map<String, List<EventEntry>> events = new LinkedHashMap<>();
+    private final Map<String, LuaTable> eventProxies = new LinkedHashMap<>();
+    private final Map<String, LuaValue> cosmeticState = new LinkedHashMap<>();
+    private int cosmeticStateBytes;
     private final Map<String, LuaFunction> pingHandlers = new LinkedHashMap<>();
     private final List<EffectCommand> pendingEffects = new ArrayList<>();
     private final List<String> pendingLogs = new ArrayList<>();
@@ -298,11 +386,11 @@ public final class FiguraAvatarRuntime {
     }
 
     private void fireEvent(String name, LuaValue... args) {
-        List<LuaFunction> listeners = events.get(name);
+        List<EventEntry> listeners = events.get(name);
         if (listeners == null || listeners.isEmpty()) return;
-        for (LuaFunction fn : List.copyOf(listeners)) {
+        for (EventEntry entry : List.copyOf(listeners)) {
             budget.step();
-            vm.invoke(fn, args);
+            vm.invoke(entry.fn(), args);
         }
     }
 
@@ -316,23 +404,172 @@ public final class FiguraAvatarRuntime {
     private void installBindings() {
         LuaTable g = vm.globals();
         FiguraVectorApi.install(vm, g);
+        installGlobalHelpers(g);
         installEvents(g);
         installModelsAndAnimations(g);
         installVanillaModel(g);
+        installCosmeticState(g);
         installPlayerWorldClientRendererSoundsParticlesPings(g);
+    }
+
+    private void installGlobalHelpers(LuaTable g) {
+        g.rawSet("listFiles", LuaFunction.nativeFn("listFiles", (v, a) -> {
+            String rawPrefix = LuaValues.arg(a, 0) == LuaValue.NIL ? "" : LuaValues.arg(a, 0).asString();
+            boolean recursive = LuaValues.arg(a, 1) != LuaValue.NIL && LuaValues.arg(a, 1).isTruthy();
+            String prefix = rawPrefix.replace('\\', '/').replace('.', '/');
+            while (prefix.startsWith("/")) prefix = prefix.substring(1);
+            while (prefix.endsWith("/")) prefix = prefix.substring(0, prefix.length() - 1);
+            List<String> matches = new ArrayList<>();
+            for (String scriptKey : scripts.keySet()) {
+                v.budget().step();
+                if (prefix.isEmpty()) {
+                    if (recursive || !scriptKey.contains("/")) {
+                        matches.add(scriptKey.replace('/', '.'));
+                    }
+                } else if (scriptKey.startsWith(prefix + "/")) {
+                    String rest = scriptKey.substring(prefix.length() + 1);
+                    if (recursive || !rest.contains("/")) {
+                        matches.add(scriptKey.replace('/', '.'));
+                    }
+                }
+            }
+            Collections.sort(matches);
+            LuaTable out = new LuaTable(budget);
+            for (int i = 0; i < matches.size(); i++) {
+                out.rawSet(i + 1, LuaValue.of(matches.get(i)));
+            }
+            return LuaValues.single(out);
+        }));
+
+        LuaFunction logJsonFn = LuaFunction.nativeFn("logJson", (v, a) -> {
+            LuaValue toJson = v.globals().rawGet("toJson");
+            LuaValue res = LuaValues.first(v.invoke(toJson, LuaValues.arg(a, 0)));
+            pendingLogs.add(res.asString());
+            return LuaValues.empty();
+        });
+        g.rawSet("logJson", logJsonFn);
+        g.rawSet("printJson", logJsonFn);
+
+        LuaFunction logTableFn = LuaFunction.nativeFn("logTable", (v, a) -> {
+            LuaValue target = LuaValues.arg(a, 0);
+            int maxDepth = LuaValues.arg(a, 1) == LuaValue.NIL ? 2 : Math.max(0, Math.min(8, (int) LuaValues.arg(a, 1).asDouble()));
+            boolean silent = LuaValues.arg(a, 2) != LuaValue.NIL && LuaValues.arg(a, 2).isTruthy();
+            String formatted = formatTable(target, maxDepth, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
+            if (!silent) pendingLogs.add(formatted);
+            return LuaValues.single(LuaValue.of(formatted));
+        });
+        g.rawSet("logTable", logTableFn);
+        g.rawSet("printTable", logTableFn);
+    }
+
+    private String luaToString(LuaValue val) {
+        LuaValue fn = vm.globals().rawGet("tostring");
+        if (fn instanceof LuaFunction) {
+            return LuaValues.first(vm.invoke(fn, val)).asString();
+        }
+        return val == null ? "nil" : val.toString();
+    }
+
+    private String formatTable(LuaValue val, int maxDepth, int depth, Set<LuaTable> visiting) {
+        budget.step();
+        if (!(val instanceof LuaTable tbl)) return luaToString(val);
+        if (!visiting.add(tbl)) return "{<circular>}";
+        if (depth >= maxDepth) {
+            visiting.remove(tbl);
+            return "{...}";
+        }
+        try {
+            StringBuilder sb = new StringBuilder("{");
+            boolean first = true;
+            for (var entry : tbl.snapshotEntries()) {
+                budget.step();
+                if (!first) sb.append(", ");
+                first = false;
+                sb.append(luaToString(entry.getKey())).append(" = ");
+                sb.append(formatTable(entry.getValue(), maxDepth, depth + 1, visiting));
+                if (sb.length() > 8192) {
+                    sb.append(", ...");
+                    break;
+                }
+            }
+            sb.append("}");
+            return sb.toString();
+        } finally {
+            visiting.remove(tbl);
+        }
+    }
+
+    private void installCosmeticState(LuaTable g) {
+        LuaTable cs = new LuaTable(budget);
+        cs.rawSet("get", LuaFunction.nativeFn("cosmetic_state:get", (v, a) -> {
+            int idx = a.length >= 2 && a[0] == cs ? 1 : 0;
+            String key = LuaValues.arg(a, idx).asString();
+            return LuaValues.single(cosmeticState.getOrDefault(key, LuaValue.NIL));
+        }));
+        cs.rawSet("set", LuaFunction.nativeFn("cosmetic_state:set", (v, a) -> {
+            int idx = a.length >= 2 && a[0] == cs ? 1 : 0;
+            String key = LuaValues.arg(a, idx).asString();
+            LuaValue val = LuaValues.arg(a, idx + 1);
+            if (val == LuaValue.NIL) {
+                throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.RUNTIME,
+                        "cosmetic_state:set does not accept nil");
+            }
+            if (val instanceof LuaValue.Num n) {
+                if (!Double.isFinite(n.value())) {
+                    throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.RUNTIME,
+                            "cosmetic_state:set requires a finite number");
+                }
+            } else if (!(val instanceof LuaValue.Bool || val instanceof LuaValue.Str)) {
+                throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.RUNTIME,
+                        "cosmetic_state:set accepts only boolean, finite number, or string");
+            }
+            int keyBytes = key.getBytes(StandardCharsets.UTF_8).length;
+            int valBytes = val instanceof LuaValue.Str s ? s.value().getBytes(StandardCharsets.UTF_8).length : 8;
+            int entryBytes = keyBytes + valBytes;
+            if (entryBytes > COSMETIC_STATE_MAX_ENTRY_BYTES) {
+                throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.MEMORY,
+                        "cosmetic_state entry exceeds UTF-8 byte limit");
+            }
+            LuaValue prev = cosmeticState.get(key);
+            int prevBytes = prev == null ? 0 : keyBytes + (prev instanceof LuaValue.Str ps ? ps.value().getBytes(StandardCharsets.UTF_8).length : 8);
+            if (prev == null && cosmeticState.size() >= COSMETIC_STATE_MAX_ENTRIES) {
+                throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.MEMORY,
+                        "cosmetic_state entry count limit exceeded");
+            }
+            int nextTotal = cosmeticStateBytes - prevBytes + entryBytes;
+            if (nextTotal > COSMETIC_STATE_MAX_TOTAL_BYTES) {
+                throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.MEMORY,
+                        "cosmetic_state total byte quota exceeded");
+            }
+            cosmeticState.put(key, val);
+            cosmeticStateBytes = nextTotal;
+            return LuaValues.single(cs);
+        }));
+        g.rawSet("cosmetic_state", cs);
     }
 
     private void installEvents(LuaTable g) {
         LuaTable eventsTbl = new LuaTable(budget);
+        for (String standard : STANDARD_EVENTS) {
+            events.computeIfAbsent(standard, ignored -> new ArrayList<>());
+            eventProxies.put(standard, createEventProxy(standard));
+        }
+        eventsTbl.rawSet("getEvents", LuaFunction.nativeFn("events:getEvents", (v, a) -> {
+            LuaTable map = new LuaTable(budget);
+            for (var entry : eventProxies.entrySet()) {
+                map.rawSet(entry.getKey(), entry.getValue());
+            }
+            return LuaValues.single(map);
+        }));
         LuaTable eventsMeta = new LuaTable(budget);
         eventsMeta.rawSet("__index", LuaFunction.nativeFn("events.__index", (v, a) -> {
             String key = a[1].asString().toUpperCase(Locale.ROOT);
-            return LuaValues.single(createEventProxy(key));
+            return LuaValues.single(eventProxies.computeIfAbsent(key, this::createEventProxy));
         }));
         eventsMeta.rawSet("__newindex", LuaFunction.nativeFn("events.__newindex", (v, a) -> {
             String key = a[1].asString().toUpperCase(Locale.ROOT);
             if (a[2] instanceof LuaFunction fn) {
-                events.computeIfAbsent(key, ignored -> new ArrayList<>()).add(fn);
+                events.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new EventEntry(fn, null));
             }
             return LuaValues.empty();
         }));
@@ -344,24 +581,69 @@ public final class FiguraAvatarRuntime {
         LuaTable proxy = new LuaTable(budget);
         proxy.rawSet("register", LuaFunction.nativeFn("event:register", (v, a) -> {
             if (a.length >= 2 && a[1] instanceof LuaFunction fn) {
-                events.computeIfAbsent(eventName, ignored -> new ArrayList<>()).add(fn);
+                String name = a.length >= 3 && a[2] != LuaValue.NIL ? a[2].asString() : null;
+                events.computeIfAbsent(eventName, ignored -> new ArrayList<>()).add(new EventEntry(fn, name));
             }
             return LuaValues.empty();
         }));
         proxy.rawSet("remove", LuaFunction.nativeFn("event:remove", (v, a) -> {
-            events.remove(eventName);
-            return LuaValues.single(LuaValue.of(0L));
+            List<EventEntry> list = events.get(eventName);
+            if (list == null || list.isEmpty() || a.length < 2 || a[1] == LuaValue.NIL) {
+                return LuaValues.single(LuaValue.of(0L));
+            }
+            LuaValue target = a[1];
+            int removed = 0;
+            Iterator<EventEntry> it = list.iterator();
+            if (target instanceof LuaFunction fn) {
+                while (it.hasNext()) {
+                    if (it.next().fn() == fn) {
+                        it.remove();
+                        removed++;
+                    }
+                }
+            } else {
+                String targetName = target.asString();
+                while (it.hasNext()) {
+                    if (targetName.equals(it.next().name())) {
+                        it.remove();
+                        removed++;
+                    }
+                }
+            }
+            return LuaValues.single(LuaValue.of((long) removed));
+        }));
+        proxy.rawSet("clear", LuaFunction.nativeFn("event:clear", (v, a) -> {
+            List<EventEntry> list = events.get(eventName);
+            if (list != null) list.clear();
+            return LuaValues.empty();
         }));
         proxy.rawSet("getRegisteredCount", LuaFunction.nativeFn("event:count", (v, a) -> {
-            var list = events.get(eventName);
+            List<EventEntry> list = events.get(eventName);
+            if (list == null || list.isEmpty()) return LuaValues.single(LuaValue.of(0L));
+            if (a.length >= 2 && a[1] != LuaValue.NIL) {
+                String targetName = a[1].asString();
+                long count = 0;
+                for (EventEntry entry : list) {
+                    if (targetName.equals(entry.name())) count++;
+                }
+                return LuaValues.single(LuaValue.of(count));
+            }
+            return LuaValues.single(LuaValue.of((long) list.size()));
+        }));
+        LuaTable proxyMeta = new LuaTable(budget);
+        proxyMeta.rawSet("__len", LuaFunction.nativeFn("event.__len", (v, a) -> {
+            List<EventEntry> list = events.get(eventName);
             return LuaValues.single(LuaValue.of((long) (list == null ? 0 : list.size())));
         }));
+        proxy.setMetatable(proxyMeta);
         return proxy;
     }
 
     private void installModelsAndAnimations(LuaTable g) {
         LuaTable modelsTbl = new LuaTable(budget);
         LuaTable animsTbl = new LuaTable(budget);
+        List<LuaTable> allClipProxies = new ArrayList<>();
+        List<ClipInstance> allClipInstances = new ArrayList<>();
         for (ModelState ms : models) {
             LuaTable rootParts = buildModelPartTree(ms);
             modelsTbl.rawSet(ms.shortName, rootParts);
@@ -369,11 +651,38 @@ public final class FiguraAvatarRuntime {
 
             LuaTable clipGroup = new LuaTable(budget);
             for (var e : ms.animations.entrySet()) {
-                clipGroup.rawSet(e.getKey(), buildClipProxy(e.getValue()));
+                LuaTable proxy = buildClipProxy(ms, e.getValue());
+                clipGroup.rawSet(e.getKey(), proxy);
+                allClipProxies.add(proxy);
+                allClipInstances.add(e.getValue());
             }
             animsTbl.rawSet(ms.shortName, clipGroup);
             if (!ms.modelKey.equals(ms.shortName)) animsTbl.rawSet(ms.modelKey, clipGroup);
         }
+        animsTbl.rawSet("getAnimations", LuaFunction.nativeFn("animations:getAnimations", (v, a) -> {
+            LuaTable list = new LuaTable(budget);
+            for (int i = 0; i < allClipProxies.size(); i++) {
+                list.rawSet(i + 1, allClipProxies.get(i));
+            }
+            return LuaValues.single(list);
+        }));
+        animsTbl.rawSet("getPlaying", LuaFunction.nativeFn("animations:getPlaying", (v, a) -> {
+            LuaTable list = new LuaTable(budget);
+            int idx = 1;
+            for (int i = 0; i < allClipInstances.size(); i++) {
+                ClipInstance clip = allClipInstances.get(i);
+                if (clip.playing && !clip.paused) {
+                    list.rawSet(idx++, allClipProxies.get(i));
+                }
+            }
+            return LuaValues.single(list);
+        }));
+        animsTbl.rawSet("stopAll", LuaFunction.nativeFn("animations:stopAll", (v, a) -> {
+            for (ClipInstance clip : allClipInstances) {
+                clip.stop();
+            }
+            return LuaValues.empty();
+        }));
         g.rawSet("models", modelsTbl);
         g.rawSet("animations", animsTbl);
     }
@@ -455,14 +764,22 @@ public final class FiguraAvatarRuntime {
         return t;
     }
 
-    private LuaTable buildClipProxy(ClipInstance clip) {
+    private LuaTable buildClipProxy(ModelState ms, ClipInstance clip) {
         LuaTable t = new LuaTable(budget);
+        t.rawSet("getName", LuaFunction.nativeFn("anim:getName", (v, a) -> LuaValues.single(LuaValue.of(clip.name))));
         t.rawSet("play", LuaFunction.nativeFn("anim:play", (v, a) -> { clip.play(); return LuaValues.single(a[0]); }));
         t.rawSet("stop", LuaFunction.nativeFn("anim:stop", (v, a) -> { clip.stop(); return LuaValues.single(a[0]); }));
         t.rawSet("pause", LuaFunction.nativeFn("anim:pause", (v, a) -> { clip.pause(); return LuaValues.single(a[0]); }));
         t.rawSet("restart", LuaFunction.nativeFn("anim:restart", (v, a) -> { clip.restart(); return LuaValues.single(a[0]); }));
+        t.rawSet("setPlaying", LuaFunction.nativeFn("anim:setPlaying", (v, a) -> {
+            if (LuaValues.arg(a, 1).isTruthy()) clip.play(); else clip.stop();
+            return LuaValues.single(a[0]);
+        }));
         t.rawSet("isPlaying", LuaFunction.nativeFn("anim:isPlaying", (v, a) -> LuaValues.single(LuaValue.of(clip.playing && !clip.paused))));
         t.rawSet("isPaused", LuaFunction.nativeFn("anim:isPaused", (v, a) -> LuaValues.single(LuaValue.of(clip.paused))));
+        t.rawSet("isStopped", LuaFunction.nativeFn("anim:isStopped", (v, a) -> LuaValues.single(LuaValue.of(clip.isStopped()))));
+        t.rawSet("isHolding", LuaFunction.nativeFn("anim:isHolding", (v, a) -> LuaValues.single(LuaValue.of(clip.isHolding()))));
+        t.rawSet("getPlayState", LuaFunction.nativeFn("anim:getPlayState", (v, a) -> LuaValues.single(LuaValue.of(clip.playState()))));
         t.rawSet("setSpeed", LuaFunction.nativeFn("anim:setSpeed", (v, a) -> { clip.speed = LuaValues.arg(a, 1).asDouble(); return LuaValues.single(a[0]); }));
         t.rawSet("getSpeed", LuaFunction.nativeFn("anim:getSpeed", (v, a) -> LuaValues.single(LuaValue.of(clip.speed))));
         t.rawSet("setBlend", LuaFunction.nativeFn("anim:setBlend", (v, a) -> { clip.blend = LuaValues.arg(a, 1).asDouble(); return LuaValues.single(a[0]); }));
@@ -474,7 +791,35 @@ public final class FiguraAvatarRuntime {
         t.rawSet("setTime", LuaFunction.nativeFn("anim:setTime", (v, a) -> { clip.time = LuaValues.arg(a, 1).asDouble(); return LuaValues.single(a[0]); }));
         t.rawSet("getTime", LuaFunction.nativeFn("anim:getTime", (v, a) -> LuaValues.single(LuaValue.of(clip.time))));
         t.rawSet("getLength", LuaFunction.nativeFn("anim:getLength", (v, a) -> LuaValues.single(LuaValue.of(clip.length))));
+        t.rawSet("sample", LuaFunction.nativeFn("anim:sample", (v, a) -> {
+            String boneName = extractBoneName(a, 1);
+            double sampleTime = a.length >= 3 && a[2] != LuaValue.NIL ? a[2].asDouble() : clip.time;
+            int boneIdx = boneName == null ? -1 : ms.document.skeleton().names().indexOf(boneName);
+            FiguraAnimationSupport.SampledBone sampled = boneIdx >= 0
+                    ? clip.sample(boneIdx, sampleTime, animBudget)
+                    : new FiguraAnimationSupport.SampledBone(new double[]{0, 0, 0}, new double[]{0, 0, 0}, new double[]{1, 1, 1}, false);
+            LuaTable out = new LuaTable(budget);
+            out.rawSet("pos", makeVec(sampled.posPx()[0], sampled.posPx()[1], sampled.posPx()[2]));
+            out.rawSet("rot", makeVec(sampled.rotDeg()[0], sampled.rotDeg()[1], sampled.rotDeg()[2]));
+            out.rawSet("scale", makeVec(sampled.scale()[0], sampled.scale()[1], sampled.scale()[2]));
+            out.rawSet("driven", LuaValue.of(sampled.driven()));
+            return LuaValues.single(out);
+        }));
         return t;
+    }
+
+    private String extractBoneName(LuaValue[] args, int idx) {
+        LuaValue raw = LuaValues.arg(args, idx);
+        if (raw == LuaValue.NIL) return null;
+        if (raw instanceof LuaValue.Str s) return s.value();
+        if (raw instanceof LuaTable partTbl) {
+            LuaValue getNameFn = partTbl.rawGet("getName");
+            if (getNameFn instanceof LuaFunction) {
+                LuaValue res = LuaValues.first(vm.invoke(getNameFn, partTbl));
+                return res == LuaValue.NIL ? null : res.asString();
+            }
+        }
+        return raw.asString();
     }
 
     private void installVanillaModel(LuaTable g) {

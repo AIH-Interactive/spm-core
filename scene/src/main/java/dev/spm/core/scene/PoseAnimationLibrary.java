@@ -217,6 +217,7 @@ public final class PoseAnimationLibrary {
         return new Decoder(skeleton,budget,Objects.requireNonNull(profile),false,Objects.requireNonNull(limits)).decode(source);
     }
     public Set<String> names() { return clips.keySet(); }
+    java.util.Collection<Clip> allClips() { return clips.values(); }
     public int boneCount() { return skeleton.boneCount(); }
     public Skeleton skeleton() { return skeleton; }
     public boolean hasClip(String name) { return name != null && clips.containsKey(name); }

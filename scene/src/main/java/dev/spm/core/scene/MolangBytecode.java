@@ -246,6 +246,24 @@ final class MolangBytecode {
         return resolved;
     }
 
+    /**
+     * Eagerly pre-binds variable slot indices and function references against an immutable model-level
+     * {@link VarStore} layout template and function map so entity evaluations hit O(1) slots on frame 0.
+     */
+    void prebind(VarStore layoutTemplate, Map<String, MolangProgram> functions) {
+        if (layoutTemplate != null && layoutTemplate != VarStore.EMPTY && varNames.length > 0) {
+            int[] slots = resolveVarSlotsFresh(layoutTemplate);
+            this.cachedBinding = new SlotBinding(layoutTemplate.layoutToken, slots);
+        }
+        if (functions != null && fnNames.length > 0) {
+            MolangProgram[] resolved = new MolangProgram[fnNames.length];
+            for (int i = 0; i < fnNames.length; i++) {
+                resolved[i] = functions.get(fnNames[i]);
+            }
+            this.cachedFns = new FnBinding(functions, resolved);
+        }
+    }
+
     static int math1Id(String fn) {
         return switch (fn) {
             case "abs" -> M1_ABS;

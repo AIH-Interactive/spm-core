@@ -36,6 +36,8 @@ final class FiguraAnimationSupport {
     private record Keyframe(double time, Interp interp, ScalarExpr x, ScalarExpr y, ScalarExpr z) {}
     private record BoneTracks(int boneIndex, List<Keyframe> rot, List<Keyframe> pos, List<Keyframe> scale) {}
 
+    record SampledBone(double[] posPx, double[] rotDeg, double[] scale, boolean driven) {}
+
     static final class ClipInstance {
         final String name;
         final double length;
@@ -60,6 +62,33 @@ final class FiguraAnimationSupport {
         void stop() { playing = false; paused = false; time = 0.0; }
         void pause() { paused = true; }
         void restart() { playing = true; paused = false; time = 0.0; }
+        boolean isStopped() { return !playing && !paused && !(loopMode == LoopMode.HOLD && time > 0.0); }
+        boolean isHolding() { return !playing && loopMode == LoopMode.HOLD && time > 0.0; }
+        String playState() {
+            if (paused) return "PAUSED";
+            if (playing) return "PLAYING";
+            return isHolding() ? "HOLDING" : "STOPPED";
+        }
+
+        /** Offline stateless sampling for a single bone at {@code sampleTime}, without mutating playback state. */
+        SampledBone sample(int boneIndex, double sampleTime, ScriptBudget budget) {
+            double t = Double.isFinite(sampleTime) ? sampleTime : 0.0;
+            if (length > 0.0) {
+                t = switch (loopMode) {
+                    case LOOP -> ((t % length) + length) % length;
+                    case HOLD, ONCE -> Math.max(0.0, Math.min(length, t));
+                };
+            }
+            for (BoneTracks bt : tracks) {
+                if (bt.boneIndex() != boneIndex) continue;
+                budget.step();
+                double[] rot = bt.rot().isEmpty() ? new double[]{0.0, 0.0, 0.0} : sampleTrack(bt.rot(), t, 0.0, budget);
+                double[] pos = bt.pos().isEmpty() ? new double[]{0.0, 0.0, 0.0} : sampleTrack(bt.pos(), t, 0.0, budget);
+                double[] scale = bt.scale().isEmpty() ? new double[]{1.0, 1.0, 1.0} : sampleTrack(bt.scale(), t, 1.0, budget);
+                return new SampledBone(pos, rot, scale, true);
+            }
+            return new SampledBone(new double[]{0.0, 0.0, 0.0}, new double[]{0.0, 0.0, 0.0}, new double[]{1.0, 1.0, 1.0}, false);
+        }
 
         void advance(double dt) {
             if (!playing || paused) return;

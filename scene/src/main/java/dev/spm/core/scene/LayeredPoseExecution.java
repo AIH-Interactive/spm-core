@@ -94,6 +94,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
         var clip = library.clip(animation.clip().name());
         var playback = playbacks.get(animation.slot());
         var local = context.overlayAnimFinished(finished(animation, end));
+        local.beginTimelineInvocation();
         if (playback != null) playback.advance(end, step, local, effects, animation.weight() > 0);
         else if (animation.weight() > 0) PoseClipTimeline.append(clip, start, end, initial, step, local, effects);
     }

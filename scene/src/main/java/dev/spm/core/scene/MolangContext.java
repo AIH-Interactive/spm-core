@@ -85,9 +85,13 @@ public final class MolangContext {
     private String controllerScope="";
     private int boneScope=-1;
     private Map<String,MolangValue> contextVariables;
-    private MolangContext shareHooks(MolangContext child) {child.hookState=hookState;child.deferredCount=deferredCount;child.codedControl=codedControl;child.controllerScope=controllerScope;child.boneScope=boneScope;child.contextVariables=contextVariables;return child;}
+    private StepTimelineDedup timelineDedup;
+    private MolangContext shareHooks(MolangContext child) {child.hookState=hookState;child.deferredCount=deferredCount;child.codedControl=codedControl;child.controllerScope=controllerScope;child.boneScope=boneScope;child.contextVariables=contextVariables;child.timelineDedup=timelineDedup;return child;}
     int boneScope() {return boneScope;}
     void boneScope(int value) {boneScope=value;}
+    void timelineDedup(StepTimelineDedup dedup) {timelineDedup=dedup;}
+    void beginTimelineInvocation() {if (timelineDedup != null) timelineDedup.beginInvocation();}
+    boolean claimTimelineEvent(PoseAnimationLibrary.Event event) {return timelineDedup == null || timelineDedup.claim(event);}
     MolangContext memberScope(String name,Map<String,MolangValue> contextState,java.util.List<java.util.List<MolangValue>> deferred) {
         MolangContext child=shareHooks(new MolangContext(queries,queryOverrides,ovLifeTime,ovDeltaTime,ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
         child.controllerScope=name;child.contextVariables=contextState;child.hookState=new HookState(hookState.handlers,hookState.syncMode,deferred);child.hookState.phaseArguments=hookState.phaseArguments;return child;

@@ -60,8 +60,8 @@ final class WeightedFrameRenderer {
                 }
                 VertexBatch output;
                 if (weighted) {
-                    // The bind pose is evaluated at most once and only when a weighted mesh exists.
-                    if (bind == null) bind = BindMatrices.evaluate(document.skeleton(), document.bindPose());
+                    // The bind pose is evaluated at most once per (skeleton, bindPose) via weak cache.
+                    if (bind == null) bind = BindMatrices.evaluateCached(document.skeleton(), document.bindPose());
                     output = SkinningRenderer.transform(original, (MeshSkin.Weighted) skin, matrices, bind,
                             state.morph(mesh.name(), ((MeshSkin.Weighted) skin).targetCount()));
                 } else {

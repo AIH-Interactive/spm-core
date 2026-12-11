@@ -186,4 +186,23 @@ public final class ScriptBudget {
     public int activeDepth() { return depth.get()[0]; }
 
     public void checkCancelled() { cancellation.check(); }
+
+    /**
+     * Releases any thread-local lease and depth slot held by the calling thread for this budget.
+     * Worker threads in batch evaluation should call this in a {@code finally} block so pooled
+     * threads do not retain {@link ThreadLocal} entries or stranded leased steps.
+     */
+    public void releaseThreadState() {
+        int[] current = depth.get();
+        int unused = current[LEASE_SLOT];
+        if (unused > 0) {
+            current[LEASE_SLOT] = 0;
+            remaining.addAndGet(unused);
+        }
+        current[LEASE_NESTING_SLOT] = 0;
+        current[0] = 0;
+        current[1] = 0;
+        current[2] = 0;
+        depth.remove();
+    }
 }

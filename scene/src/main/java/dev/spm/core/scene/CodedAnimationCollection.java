@@ -47,6 +47,8 @@ public final class CodedAnimationCollection {
         return definitions.stream().map(definition->new CodedPlayback(library,bind.boneCount(),definition.beginningTransitionTicks(),definition.additive(),bind,definition.jsonController())).toList();
     }
     public synchronized long generation() {return generation;}
+    /** Returns the attached entity-level variable scope, or {@code null} when this collection owns private storage. */
+    public MolangVariableScope variableScope() {return scope;}
     public synchronized Map<String,MolangValue> typedVariables() {return scripts.variables();}
     public synchronized CodedPoseFrame evaluate(long frameId,long nowNanos,SceneInputs inputs,ScriptBudget budget) {
         if(frameId<0||lastFrame!=null&&frameId<lastFrame.frameId())throw new IllegalArgumentException("Frame id must increase");
@@ -97,9 +99,13 @@ public final class CodedAnimationCollection {
     private void pulse(long step,List<CodedPlayback> candidates,MolangContext context,boolean emit,Map<String,CodedControllerCommand> commands,CodedPoseMixer candidateMixer,boolean applyOneShot) {
         candidateMixer.beginPulse();
         double lifeTime = step / 60.0;
-        context=context.overlayStep(lifeTime,1.0/60);context.beforeStepHooks();
+        StepTimelineDedup dedup = new StepTimelineDedup();
+        context=context.overlayStep(lifeTime,1.0/60);
+        context.timelineDedup(dedup);
+        context.beforeStepHooks();
         for(int index=0;index<candidates.size();index++) {
             context.budget().step();var member=candidates.get(index);var definition=definitions.get(index);member.pulseStep=step;member.anchorSource=candidateMixer;
+            dedup.beginInvocation();
             var local=context.overlayMember(definition.name(),member.contextVariables,member.deferred,lifeTime,1.0/60,member.localTime,member.finished);
             if (member.tickJson(step, local, emit)) {
                 continue;

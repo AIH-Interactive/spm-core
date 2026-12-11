@@ -15,6 +15,7 @@ final class PoseClipTimeline {
             context.budget().step();
             double epsilon=4*Math.max(Math.ulp(event.time()),Math.max(Math.ulp(start),Math.ulp(end)));
             if (!(initial?event.time()==0:event.time()>start+epsilon && event.time()<=end+epsilon)) continue;
+            if (!context.claimTimelineEvent(event)) continue;
             if (++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
             MolangContext local=context.overlayEvent(event.time(),step/60.0,1.0/60);
             runInstructions(event, local);
@@ -76,6 +77,7 @@ final class PoseClipTimeline {
                 double epsilon=4*Math.max(Math.ulp(occurrence),Math.max(Math.ulp(start),Math.ulp(end)));
                 if(!(initial?occurrence==0:occurrence>start+epsilon && occurrence<=end+epsilon)) continue;
             }
+            if(!context.claimTimelineEvent(event)) continue;
             if(++dispatched>4096) throw new MolangException(MolangException.Reason.CAPACITY,"Too many animation events in one step");
             MolangContext local=context.overlayEvent(event.time(),step/60.0,1.0/60);
             runInstructions(event, local);

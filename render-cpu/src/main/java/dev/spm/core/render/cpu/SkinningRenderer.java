@@ -354,27 +354,27 @@ public final class SkinningRenderer {
             for (int vertex = 0; vertex < weights.vertexCount(); vertex++)
                 for (int slot = 0, used = weights.influenceCount(vertex); slot < used; slot++)
                     needed[weights.boneIndex(vertex, slot)] = true;
+            BindMatrices.InverseCache inverseCache = explicitInverseBindMatrices == null
+                    ? BindMatrices.inverseCacheFor(bind) : null;
+            float[] poseTransform = new float[16];
+            float[] invScratch = explicitInverseBindMatrices == null ? new float[16] : null;
+            float[] bindScratch = explicitInverseBindMatrices == null ? new float[16] : null;
             for (int bone = 0; bone < boneCount; bone++) {
                 if (!needed[bone]) continue;
-                float[] inverse;
-                if (explicitInverseBindMatrices != null) {
-                    inverse = new float[16];
-                    System.arraycopy(explicitInverseBindMatrices, bone * 16, inverse, 0, 16);
-                } else {
-                    float[] bindTransform = new float[16];
-                    for (int element = 0; element < 16; element++) bindTransform[element] = bind.matrix(bone, element);
-                    inverse = SkinMath.invertAffine(bindTransform);
-                    if (inverse == null) continue;
-                }
-                float[] poseTransform = new float[16];
+                int boneOff = bone * 16;
+                int normalOff = bone * 9;
                 for (int element = 0; element < 16; element++) poseTransform[element] = pose.matrix(bone, element);
-                float[] product = SkinMath.multiply(poseTransform, inverse);
-                System.arraycopy(product, 0, skin, bone * 16, 16);
-                System.arraycopy(SkinMath.normalOf(product), 0, skinNormal, bone * 9, 9);
+                if (explicitInverseBindMatrices != null) {
+                    SkinMath.multiplyInto(poseTransform, 0, explicitInverseBindMatrices, boneOff, skin, boneOff);
+                } else {
+                    if (!inverseCache.copyOrCompute(bind, bone, bindScratch, invScratch, 0)) continue;
+                    SkinMath.multiplyInto(poseTransform, 0, invScratch, 0, skin, boneOff);
+                }
+                SkinMath.normalOfInto(skin, boneOff, skinNormal, normalOff);
                 if (rigid) {
-                    double[] rotation = SkinMath.quaternion(product);
+                    double[] rotation = SkinMath.quaternionAt(skin, boneOff);
                     quaternion[bone] = rotation;
-                    double[] vector = {0, product[12], product[13], product[14]};
+                    double[] vector = {0, skin[boneOff + 12], skin[boneOff + 13], skin[boneOff + 14]};
                     double[] product2 = SkinMath.multiplyQuaternion(vector, rotation);
                     dual[bone] = new double[] {0.5 * product2[0], 0.5 * product2[1],
                             0.5 * product2[2], 0.5 * product2[3]};

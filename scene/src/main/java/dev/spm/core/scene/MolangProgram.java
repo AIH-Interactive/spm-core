@@ -227,6 +227,109 @@ public final class MolangProgram {
         }
         return bc;
     }
+
+    /**
+     * Eagerly compiles and pre-binds bytecode views for this immutable program against a model-level
+     * {@link VarStore} layout template and function map.
+     */
+    void precompile(boolean num, boolean val, boolean voidMode, VarStore layoutTemplate, Map<String, MolangProgram> functions) {
+        if (num) numBytecode().prebind(layoutTemplate, functions);
+        if (val) valBytecode().prebind(layoutTemplate, functions);
+        if (voidMode) voidBytecode().prebind(layoutTemplate, functions);
+    }
+
+    static final class ProgramMetadataCollector {
+        final java.util.Set<String> variables = new java.util.LinkedHashSet<>();
+        final java.util.Set<String> queries = new java.util.LinkedHashSet<>();
+        final java.util.Set<String> functions = new java.util.LinkedHashSet<>();
+        final java.util.Set<MolangBindings.Call> literalHostCalls = new java.util.LinkedHashSet<>();
+        final java.util.Set<String> dynamicHostCalls = new java.util.LinkedHashSet<>();
+        final java.util.Set<String> opaqueReasons = new java.util.LinkedHashSet<>();
+        boolean usesPhysicsFilters;
+        boolean usesEffects;
+
+        void collect(MolangProgram program, String controllerScope) {
+            if (program == null) return;
+            walk(program.root, controllerScope == null ? "" : controllerScope);
+        }
+
+        private void walk(Node n, String scope) {
+            if (n == null) return;
+            switch (n.kind) {
+                case K_VAR_SIMPLE, K_ASSIGN_VAR_SIMPLE -> {
+                    if (n.s1 != null && !n.s1.isEmpty()) variables.add(n.s1);
+                }
+                case K_VAR_2, K_ASSIGN_VAR_2 -> {
+                    if (n.s1 != null && !n.s1.isEmpty()) variables.add(n.s1);
+                    if (n.s2 != null && !n.s2.isEmpty()) variables.add(n.s2);
+                }
+                case K_QUERY -> {
+                    if (n.s1 != null && !n.s1.isEmpty()) queries.add(n.s1);
+                }
+                case K_BOUND -> {
+                    if (n.s1 != null && !n.s1.isEmpty()) queries.add(n.s1);
+                }
+                case K_CALL_FN -> {
+                    if (n.s1 != null && !n.s1.isEmpty()) functions.add(n.s1);
+                }
+                case K_CALL_QUERY -> {
+                    String callName = n.s1 == null ? "" : n.s1;
+                    if (callName.equals("ysm.first_order") || callName.equals("ysm.second_order")) {
+                        usesPhysicsFilters = true;
+                    } else if (callName.equals("ysm.perlin_noise") || MolangContext.isSuppressibleCall(callName)) {
+                        if (MolangContext.isSuppressibleCall(callName)) usesEffects = true;
+                    } else if (!callName.isEmpty()) {
+                        Node[] args = n.children;
+                        List<MolangValue> literalArgs = extractLiteralArgs(args);
+                        if (literalArgs != null) {
+                            try {
+                                literalHostCalls.add(new MolangBindings.Call(callName, literalArgs, -1, ""));
+                                if (!scope.isEmpty()) {
+                                    literalHostCalls.add(new MolangBindings.Call(callName, literalArgs, -1, scope));
+                                }
+                            } catch (IllegalArgumentException ignored) {
+                                dynamicHostCalls.add(callName);
+                            }
+                        } else {
+                            dynamicHostCalls.add(callName);
+                        }
+                    }
+                }
+                default -> { }
+            }
+            if (n.a != null) walk(n.a, scope);
+            if (n.b != null) walk(n.b, scope);
+            if (n.c != null) walk(n.c, scope);
+            if (n.children != null) {
+                for (Node child : n.children) {
+                    walk(child, scope);
+                }
+            }
+        }
+
+        private static List<MolangValue> extractLiteralArgs(Node[] args) {
+            if (args == null || args.length == 0) return List.of();
+            if (args.length > 64) return null;
+            List<MolangValue> values = new ArrayList<>(args.length);
+            for (Node arg : args) {
+                MolangValue lit = extractLiteral(arg);
+                if (lit == null) return null;
+                values.add(lit);
+            }
+            return values;
+        }
+
+        private static MolangValue extractLiteral(Node arg) {
+            if (arg == null) return null;
+            return switch (arg.kind) {
+                case K_LITERAL -> MolangValue.number(arg.num);
+                case K_TEXT -> arg.seed;
+                case K_NEG -> arg.a != null && arg.a.kind == K_LITERAL ? MolangValue.number(-arg.a.num) : null;
+                case K_POS -> arg.a != null && arg.a.kind == K_LITERAL ? MolangValue.number(arg.a.num) : null;
+                default -> null;
+            };
+        }
+    }
     private static final ThreadLocal<Evaluation> SCRATCH_EVAL = ThreadLocal.withInitial(Evaluation::new);
     public double evaluate(MolangContext context) {
         Objects.requireNonNull(context);

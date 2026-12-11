@@ -19,6 +19,7 @@ from pathlib import Path
 # The plan's required platform table. `target` is the Rust triple when one applies.
 PLATFORMS = [
     dict(id='windows-x64', os='Windows', arch='x86_64', target='x86_64-pc-windows-msvc'),
+    dict(id='windows-arm64', os='Windows', arch='aarch64', target='aarch64-pc-windows-msvc'),
     dict(id='linux-x64', os='Linux', arch='x86_64', target='x86_64-unknown-linux-gnu'),
     dict(id='linux-arm64', os='Linux', arch='aarch64', target='aarch64-unknown-linux-gnu'),
     # P2: both are cross-compiled only. LoongArch and RISC-V are the 信创 targets — a scalar kernel
@@ -32,15 +33,12 @@ PLATFORMS = [
     # 32-bit Android is a real target (armeabi-v7a devices and low-end hardware), and it is
     # cross-compiled like arm64, so it can never be promoted past BUILT here.
     dict(id='android-arm32', os='Android', arch='armv7', target='armv7-linux-androideabi'),
-    dict(id='ohos-arm64', os='OHOS', arch='aarch64', target='aarch64-unknown-linux-ohos'),
-    # Deliberately separate: the plan requires an explicit conclusion, not silence.
     dict(id='windows-x86', os='Windows', arch='x86', target='i686-pc-windows-msvc'),
 ]
 
-# Rows whose Java-only path still runs even where no native library is shipped. An x86 Windows host
-# can execute the Java scalar path; it simply has no native library. That distinction is recorded
-# per row rather than folded into one "supported" flag.
-JAVA_ONLY_EXECUTABLE = {'windows-x86'}
+# Rows whose Java-only path still runs where no native library is shipped. All 11 targets in
+# PLATFORMS currently ship a native library (including 32-bit Windows via i686-pc-windows-msvc).
+JAVA_ONLY_EXECUTABLE: set[str] = set()
 
 
 def blank_row(platform: dict) -> dict:

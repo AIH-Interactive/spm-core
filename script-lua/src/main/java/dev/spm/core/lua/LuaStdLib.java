@@ -23,7 +23,7 @@ final class LuaStdLib {
         LuaTable strLib = installString(vm, globals);
         stringMetatable.rawSet("__index", strLib);
         installTable(vm, globals);
-        installBit32(globals);
+        installBit32(vm, globals);
     }
 
     private static void installBase(LuaVm vm, LuaTable g, LuaVm.ModuleResolver moduleResolver,
@@ -171,7 +171,7 @@ final class LuaStdLib {
             if (val instanceof LuaValue.Str s) return LuaValues.single(LuaValue.of((long) s.value().length()));
             return LuaValues.single(LuaValue.of((long) val.asTable().rawLen()));
         }));
-        g.rawSet("print", LuaFunction.nativeFn("print", (v, args) -> {
+        LuaFunction printFn = LuaFunction.nativeFn("print", (v, args) -> {
             if (printSink != null) {
                 var sb = new StringBuilder();
                 for (int i = 0; i < args.length; i++) {
@@ -181,8 +181,10 @@ final class LuaStdLib {
                 printSink.accept(sb.toString());
             }
             return LuaValues.empty();
-        }));
-        g.rawSet("load", LuaFunction.nativeFn("load", (v, args) -> {
+        });
+        g.rawSet("print", printFn);
+        g.rawSet("log", printFn);
+        LuaFunction loadFn = LuaFunction.nativeFn("load", (v, args) -> {
             String src = LuaValues.arg(args, 0).asString();
             String name = LuaValues.arg(args, 1) == LuaValue.NIL ? "=(load)" : LuaValues.arg(args, 1).asString();
             String mode = LuaValues.arg(args, 2) == LuaValue.NIL ? "t" : LuaValues.arg(args, 2).asString();
@@ -195,7 +197,44 @@ final class LuaStdLib {
             } catch (LuaException ex) {
                 return new LuaValue[] {LuaValue.NIL, LuaValue.of(ex.getMessage())};
             }
+        });
+        g.rawSet("load", loadFn);
+        g.rawSet("loadstring", LuaFunction.nativeFn("loadstring", (v, args) -> {
+            String src = LuaValues.arg(args, 0).asString();
+            String name = LuaValues.arg(args, 1) == LuaValue.NIL ? "=(loadstring)" : LuaValues.arg(args, 1).asString();
+            try {
+                return LuaValues.single(v.compile(name, src, null));
+            } catch (LuaException ex) {
+                return new LuaValue[] {LuaValue.NIL, LuaValue.of(ex.getMessage())};
+            }
         }));
+        LuaFunction parseJsonFn = LuaFunction.nativeFn("parseJson", (v, args) -> {
+            LuaValue raw = LuaValues.arg(args, 0);
+            if (raw == LuaValue.NIL) return LuaValues.single(LuaValue.NIL);
+            return LuaValues.single(LuaJson.parseJson(v, raw.asString()));
+        });
+        LuaFunction toJsonFn = LuaFunction.nativeFn("toJson", (v, args) ->
+                LuaValues.single(LuaValue.of(LuaJson.toJson(v, LuaValues.arg(args, 0)))));
+        g.rawSet("parseJson", parseJsonFn);
+        g.rawSet("toJson", toJsonFn);
+        LuaTable jsonTbl = new LuaTable(vm.budget());
+        jsonTbl.rawSet("parseJson", parseJsonFn);
+        jsonTbl.rawSet("toJson", toJsonFn);
+        jsonTbl.rawSet("deserialize", LuaFunction.nativeFn("json:deserialize", (v, args) -> {
+            int idx = args.length >= 2 && args[0] == jsonTbl ? 1 : 0;
+            LuaValue raw = LuaValues.arg(args, idx);
+            if (raw == LuaValue.NIL) return LuaValues.single(LuaValue.NIL);
+            return LuaValues.single(LuaJson.parseJson(v, raw.asString()));
+        }));
+        jsonTbl.rawSet("serialize", LuaFunction.nativeFn("json:serialize", (v, args) -> {
+            int idx = args.length >= 2 && args[0] == jsonTbl ? 1 : 0;
+            return LuaValues.single(LuaValue.of(LuaJson.toJson(v, LuaValues.arg(args, idx))));
+        }));
+        jsonTbl.rawSet("isSerializable", LuaFunction.nativeFn("json:isSerializable", (v, args) -> {
+            int idx = args.length >= 2 && args[0] == jsonTbl ? 1 : 0;
+            return LuaValues.single(LuaValue.of(LuaJson.isSerializable(LuaValues.arg(args, idx))));
+        }));
+        g.rawSet("json", jsonTbl);
 
         LuaTable loaded = new LuaTable(vm.budget());
         LuaTable pkg = new LuaTable(vm.budget());
@@ -282,6 +321,19 @@ final class LuaStdLib {
         }));
         m.rawSet("round", LuaFunction.nativeFn("math.round", (v, a) -> LuaValues.single(LuaValue.of((double) Math.round(a0(a))))));
         m.rawSet("sign", LuaFunction.nativeFn("math.sign", (v, a) -> LuaValues.single(LuaValue.of(Math.signum(a0(a))))));
+        m.rawSet("map", LuaFunction.nativeFn("math.map", (v, a) -> {
+            double value = a0(a), min1 = a1(a), max1 = LuaValues.arg(a, 2).asDouble();
+            double min2 = LuaValues.arg(a, 3).asDouble(), max2 = LuaValues.arg(a, 4).asDouble();
+            double span = max1 - min1;
+            if (span == 0.0) return LuaValues.single(LuaValue.of(min2));
+            return LuaValues.single(LuaValue.of(min2 + (value - min1) * (max2 - min2) / span));
+        }));
+        m.rawSet("shortAngle", LuaFunction.nativeFn("math.shortAngle", (v, a) ->
+                LuaValues.single(LuaValue.of(shortAngleDeg(a0(a), a1(a))))));
+        m.rawSet("lerpAngle", LuaFunction.nativeFn("math.lerpAngle", (v, a) -> {
+            double from = a0(a), to = a1(a), t = LuaValues.arg(a, 2).asDouble();
+            return LuaValues.single(LuaValue.of(from + shortAngleDeg(from, to) * t));
+        }));
 
         final Random[] rng = {new Random(0x5EEDL)};
         m.rawSet("randomseed", LuaFunction.nativeFn("math.randomseed", (v, a) -> {
@@ -458,8 +510,8 @@ final class LuaStdLib {
         g.rawSet("table", t);
     }
 
-    private static void installBit32(LuaTable g) {
-        LuaTable b = new LuaTable();
+    private static void installBit32(LuaVm vm, LuaTable g) {
+        LuaTable b = new LuaTable(vm.budget());
         b.rawSet("band", LuaFunction.nativeFn("bit32.band", (v, a) -> {
             int acc = -1;
             for (LuaValue val : a) acc &= u32(val);
@@ -505,6 +557,13 @@ final class LuaStdLib {
     }
 
     private static int u32(LuaValue v) { return (int) (long) v.asDouble(); }
+    private static double shortAngleDeg(double from, double to) {
+        double diff = (to - from) % 360.0;
+        if (diff < -180.0) diff += 360.0;
+        else if (diff > 180.0) diff -= 360.0;
+        return diff;
+    }
+
     private static double a0(LuaValue[] a) { return LuaValues.arg(a, 0).asDouble(); }
     private static double a1(LuaValue[] a) { return LuaValues.arg(a, 1).asDouble(); }
     private static String s0(LuaValue[] a) { return LuaValues.arg(a, 0).asString(); }
