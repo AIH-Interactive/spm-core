@@ -25,9 +25,9 @@ public final class MolangContext {
     private final double ovAnyAnimFinished;
     private final double ovStateTime;
     private final double ovAnimFinished;
-    final VarStore varStore;
+    VarStore varStore;
     private final MolangBindings bindings;
-    private final MolangPhysics physics;
+    private MolangPhysics physics;
     private final boolean effectsAllowed;
     private static final java.util.Set<String> EFFECTS=java.util.Set.of("ysm.sync","ysm.defer","ysm.play_sound","ysm.stop_sound","ysm.stop_all_sounds","ysm.particle","ysm.abs_particle","ysm.bone_color","ysm.bone_transparency","ysm.bone_glow","ctrl.set_animation","ctrl.set_beginning_transition_length","ctrl.reset","ctrl.indicate_reload");
     private static final java.util.Set<String> SOUND_RESULTS=java.util.Set.of("ysm.play_sound","ysm.stop_sound","ysm.stop_all_sounds");
@@ -66,7 +66,7 @@ public final class MolangContext {
     private final Map<String, MolangValue> parameters;
     private final MolangValue[] positionalArgs;
     private final ScriptBudget budget;
-    private final RandomState random;
+    private RandomState random;
     private HookState hookState=new HookState(MolangHooks.empty(),SceneInputs.SyncMode.HOST);
     private int[] deferredCount={0};
     void retainedDeferred(int count) {
@@ -86,7 +86,45 @@ public final class MolangContext {
     private int boneScope=-1;
     private Map<String,MolangValue> contextVariables;
     private StepTimelineDedup timelineDedup;
-    private MolangContext shareHooks(MolangContext child) {child.hookState=hookState;child.deferredCount=deferredCount;child.codedControl=codedControl;child.controllerScope=controllerScope;child.boneScope=boneScope;child.contextVariables=contextVariables;child.timelineDedup=timelineDedup;return child;}
+    private TimelineBudget.Planner timelinePlanner;
+    private MolangContext shareHooks(MolangContext child) {child.hookState=hookState;child.deferredCount=deferredCount;child.codedControl=codedControl;child.controllerScope=controllerScope;child.boneScope=boneScope;child.contextVariables=contextVariables;child.timelineDedup=timelineDedup;child.timelinePlanner=timelinePlanner;return child;}
+    void timelinePlanner(TimelineBudget.Planner planner) {timelinePlanner=planner;}
+    TimelineBudget.Planner timelinePlanner() {return timelinePlanner;}
+
+    /**
+     * Owner-private savepoint used to contain a single controller/program failure. It captures the
+     * mutable candidate state touched by script evaluation: variable slots, spring filters, random
+     * state, queued effects and deferred calls. Engine samples are kept by the caller's candidate
+     * copy. Checkpoints are short-lived and never escape a frame.
+     */
+    static final class Checkpoint {
+        private final VarStore variables;
+        private final MolangPhysics physics;
+        private final long random;
+        private final int pendingSize;
+        private final java.util.List<java.util.List<MolangValue>> deferred;
+        private final int deferredCount;
+        private Checkpoint(MolangContext context) {
+            this.variables=context.varStore.freezeCopy();
+            this.physics=context.physics.copy();
+            this.random=context.random.state;
+            this.pendingSize=context.pending.size();
+            this.deferred=java.util.List.copyOf(context.hookState.deferred);
+            this.deferredCount=context.deferredCount[0];
+        }
+    }
+    Checkpoint checkpoint() { return new Checkpoint(this); }
+    void restore(Checkpoint checkpoint) {
+        // These objects are shared by every overlay of the frame. Restore them in place so the
+        // owner and later controllers observe the rollback instead of a detached replacement.
+        varStore.restoreFrom(checkpoint.variables);
+        physics.restoreFrom(checkpoint.physics);
+        random.state=checkpoint.random;
+        while (pending.size()>checkpoint.pendingSize) pending.remove(pending.size()-1);
+        hookState.deferred.clear();
+        for (var call:checkpoint.deferred) hookState.deferred.add(call);
+        deferredCount[0]=checkpoint.deferredCount;
+    }
     int boneScope() {return boneScope;}
     void boneScope(int value) {boneScope=value;}
     void timelineDedup(StepTimelineDedup dedup) {timelineDedup=dedup;}

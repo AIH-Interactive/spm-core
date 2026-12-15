@@ -213,6 +213,11 @@ final class CodedPlayback implements CodedControl {
             }
             if(schedule!=null){schedule.advance(running,step,context,pending,emitNow);localTime=schedule.localTime();}
             else if(clip.loop()==PoseAnimationLibrary.Loop.LOOP&&Double.isFinite(clip.duration())&&clip.duration()>0) {
+                TimelineBudget.Planner planner=context.timelinePlanner();
+                boolean pure=planner!=null && planner.purePhysics(clip);
+                long measuredBefore=context.budget().remainingSteps();
+                boolean measuredExecuted=false;
+                try {
                 double duration=clip.duration();
                 long before=previousRunning>duration?(long)Math.ceil(previousRunning/duration)-1:0;
                 long after=running>duration?(long)Math.ceil(running/duration)-1:0;
@@ -221,26 +226,30 @@ final class CodedPlayback implements CodedControl {
                 if(!initial && duration<(1.0/60.0) && stepDelta<=(1.0/60.0)+1e-9 && after>before) {
                     // Sub-frame-period looping clips (e.g. 0.01s Blockbench physics ticks) fire once per 60Hz step,
                     // matching legacy YSM instead of bursting 1-2x per step with zero-delta duplicate passes.
-                    int divisor=TimelineBudget.divisorFor(clip.timelineInstructions());
+                    int instructions=clip.timelineInstructions();
+                    int divisor=planner==null?TimelineBudget.divisorFor(instructions)
+                            :planner.divisorFor(clip.name(),instructions,pure,step);
                     if(divisor>1 && Math.floorMod(step,divisor)!=0) {
                         // Same policy as the JSON slot path (see TimelineBudget): the script is a
                         // simulation step, so a skipped cycle is dropped rather than replayed.
                         context.resetAnimationContext();
                         context.budget().step();
                     } else {
-                    double prevLocal=previousRunning-before*duration;
-                    double nextLocal=running-after*duration;
-                    if(emitNow) {
-                        if(prevLocal<duration) PoseClipTimeline.range(clip,prevLocal,duration,false,step,context,pending);
-                        context.timelineEffects(pending);pending.clear();context.resetAnimationContext();
-                        PoseClipTimeline.range(clip,0,0,true,step,context,pending);
-                        double scanEnd=nextLocal<prevLocal?prevLocal:nextLocal;
-                        if(scanEnd>0) PoseClipTimeline.range(clip,0,scanEnd,false,step,context,pending);
-                    } else {
-                        context.resetAnimationContext();
-                    }
+                        measuredExecuted=true;
+                        double prevLocal=previousRunning-before*duration;
+                        double nextLocal=running-after*duration;
+                        if(emitNow) {
+                            if(prevLocal<duration) PoseClipTimeline.range(clip,prevLocal,duration,false,step,context,pending);
+                            context.timelineEffects(pending);pending.clear();context.resetAnimationContext();
+                            PoseClipTimeline.range(clip,0,0,true,step,context,pending);
+                            double scanEnd=nextLocal<prevLocal?prevLocal:nextLocal;
+                            if(scanEnd>0) PoseClipTimeline.range(clip,0,scanEnd,false,step,context,pending);
+                        } else {
+                            context.resetAnimationContext();
+                        }
                     }
                 } else {
+                    measuredExecuted=true;
                     double lower=initial?0:previousRunning-before*duration;
                     for(long cycle=before;cycle<=after;cycle++) {
                         context.budget().step();double end=cycle==after?running-cycle*duration:duration;
@@ -249,6 +258,9 @@ final class CodedPlayback implements CodedControl {
                     }
                 }
                 localTime=running-after*duration;
+                } finally {
+                    if(planner!=null) planner.record(clip.name(),pure,measuredBefore-context.budget().remainingSteps(),measuredExecuted);
+                }
             } else {
                 localTime=Math.min(running,clip.duration());
                 if(emitNow){if(initial)PoseClipTimeline.range(clip,0,0,true,step,context,pending);PoseClipTimeline.range(clip,previousRunning,running,false,step,context,pending);}

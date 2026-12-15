@@ -27,6 +27,21 @@ final class PoseClipTimeline {
                        MolangContext context,List<EffectTimeline.Pending> effects) {
         if(clip==null || clip.events().isEmpty()) return;
         List<PoseAnimationLibrary.Event> events=clip.events();
+        TimelineBudget.Planner planner=context.timelinePlanner();
+        if(planner==null) { appendMeasured(clip,start,end,initial,step,context,effects,null,false); return; }
+        boolean pure=planner.purePhysics(clip);
+        long before=context.budget().remainingSteps();
+        boolean executed=false;
+        try {
+            executed=appendMeasured(clip,start,end,initial,step,context,effects,planner,pure);
+        } finally {
+            planner.record(clip.name(),pure,before-context.budget().remainingSteps(),executed);
+        }
+    }
+    private static boolean appendMeasured(PoseAnimationLibrary.Clip clip,double start,double end,boolean initial,long step,
+                                          MolangContext context,List<EffectTimeline.Pending> effects,
+                                          TimelineBudget.Planner planner,boolean pure) {
+        List<PoseAnimationLibrary.Event> events=clip.events();
         boolean looping=clip.loop()==PoseAnimationLibrary.Loop.LOOP && Double.isFinite(clip.duration());
         if(looping && !initial && clip.duration()<STEP_SECONDS) {
             // A looping clip shorter than one 60 Hz step is a per-step script (YSM ribbon/cloth physics:
@@ -34,12 +49,14 @@ final class PoseClipTimeline {
             // than one of its cycles, and every cycle is identical by construction, so running the whole
             // authored pass once is both sufficient and correct — whereas the ordinary window walk below
             // integrates the same state update 1.67x (measured on 火花 v1.0: 150 531-step frames).
-            int divisor=TimelineBudget.divisorFor(clip.timelineInstructions());
+            int instructions=clip.timelineInstructions();
+            int divisor=planner==null?TimelineBudget.divisorFor(instructions)
+                    :planner.divisorFor(clip.name(),instructions,pure,step);
             if(divisor>1 && Math.floorMod(step,divisor)!=0) {
                 // Dropped on purpose and never replayed (see TimelineBudget): the script is a simulation
                 // step, not an authored event, so nothing is lost by not running this one.
                 context.budget().step();
-                return;
+                return false;
             }
             // The cycle the step ends in. Every event of that cycle runs, including the ones whose time is
             // later inside the cycle: for a script this short, "later inside this cycle" is under 10 ms
@@ -47,14 +64,16 @@ final class PoseClipTimeline {
             // for good instead of delaying it.
             long cycle=Math.max(0L,(long)Math.floor(end/clip.duration()));
             dispatchCycle(clip,events,cycle,step,context,effects,true,0,0,initial);
-            return;
+            return true;
         }
         long first=looping?Math.max(0,(long)Math.floor(start/clip.duration())-1):0;
         long last=looping?Math.addExact((long)Math.floor(end/clip.duration()),1):0;
+        boolean dispatchedAny=false;
         for(long cycle=first;cycle<=last;cycle++) {
             context.budget().step();
-            dispatchCycle(clip,events,cycle,step,context,effects,false,start,end,initial);
+            dispatchedAny|=dispatchCycle(clip,events,cycle,step,context,effects,false,start,end,initial);
         }
+        return dispatchedAny;
     }
 
     /**
@@ -63,10 +82,10 @@ final class PoseClipTimeline {
      * @param whole when {@code true} (a per-step script cycle) every event of the cycle runs;
      *              otherwise only the events whose occurrence lands inside {@code (start, end]}
      */
-    private static void dispatchCycle(PoseAnimationLibrary.Clip clip,List<PoseAnimationLibrary.Event> events,
-                                      long cycle,long step,MolangContext context,
-                                      List<EffectTimeline.Pending> effects,boolean whole,
-                                      double start,double end,boolean initial) {
+    private static boolean dispatchCycle(PoseAnimationLibrary.Clip clip,List<PoseAnimationLibrary.Event> events,
+                                         long cycle,long step,MolangContext context,
+                                         List<EffectTimeline.Pending> effects,boolean whole,
+                                         double start,double end,boolean initial) {
         double duration=clip.duration();
         boolean looping=clip.loop()==PoseAnimationLibrary.Loop.LOOP && Double.isFinite(duration);
         int dispatched=0;
@@ -84,6 +103,7 @@ final class PoseClipTimeline {
             if(event.sound()!=null) sound(event.sound(),step,effects);
             if(event.particle()!=null) particle(event.particle(),event.particleLocator(),step,effects);
         }
+        return dispatched>0;
     }
     private static void runInstructions(PoseAnimationLibrary.Event event, MolangContext local) {
         List<MolangProgram> instructions = event.instructions();

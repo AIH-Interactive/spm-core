@@ -244,6 +244,33 @@ final class VarStore {
                 this.compactToken);
     }
 
+    /**
+     * Restores this live candidate table in place from an immutable savepoint. Overlays of one
+     * frame share the table object, so replacing a field would only detach one overlay while
+     * leaving partial writes visible to the owner and later controllers. The receiver must be a
+     * mutable candidate (never a published/frozen snapshot).
+     */
+    void restoreFrom(VarStore savepoint) {
+        if (frozen) throw new IllegalStateException("Cannot restore into a frozen variable snapshot");
+        VarStore source = savepoint.mutableCopy();
+        keys = source.keys;
+        keyHashes = source.keyHashes;
+        int cap = source.keys.length;
+        tags = Arrays.copyOf(source.tags, cap);
+        numbers = Arrays.copyOf(source.numbers, cap);
+        objects = Arrays.copyOf(source.objects, cap);
+        table = source.table;
+        slotCount = source.slotCount;
+        liveCount = source.liveCount;
+        usedTableSlots = source.usedTableSlots;
+        structCount = source.structCount;
+        dottedIndex = source.dottedIndex;
+        keysShared = true;
+        dottedShared = true;
+        layoutToken = source.layoutToken;
+        compactToken = source.compactToken;
+    }
+
     static int mixHash(String key) {
         int h = key.hashCode();
         return h ^ (h >>> 16);
