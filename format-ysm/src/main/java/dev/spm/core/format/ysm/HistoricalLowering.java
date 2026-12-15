@@ -52,6 +52,13 @@ final class HistoricalLowering {
     private final CancellationToken token;
     private final List<ResourceBudget.Reservation> reservations=new ArrayList<>();
     private final Map<ResourceKey,byte[]> resources=new LinkedHashMap<>();
+    private final Map<String,YsmAssetBundle.Audio> soundMedia=new LinkedHashMap<>();
+    private final Map<String,byte[]> soundHashes=new LinkedHashMap<>();
+    private final Map<String,YsmAssetBundle.AudioPages> audioPages=new LinkedHashMap<>();
+    private final Map<String,Map<String,String>> languageTables=new LinkedHashMap<>();
+    private final Map<String,byte[]> languageHashes=new LinkedHashMap<>();
+    private final Map<String,YsmAssetBundle.Image> avatars=new LinkedHashMap<>();
+    private final Map<String,YsmAssetBundle.Image> gui=new LinkedHashMap<>();
     private final List<YsmImportResult.Variant> variants=new ArrayList<>();
     // AST identity, not deep equals/hashCode: all player variants borrow the same immutable files.
     private final IdentityHashMap<HistoricalValue,IdentityHashMap<HistoricalValue,ModelDocument.JsonObject>> sceneMetadata=new IdentityHashMap<>();
@@ -89,6 +96,12 @@ final class HistoricalLowering {
         token.check();Struct root=historical.root();
         String identity=historical.innerVersion()<19?text(root.field("identity")):text(struct(root.field("info")).field("hash"));
         functions(root);
+        if(historical.innerVersion()<19) {
+            Struct legacy=root; Struct common=root; Struct info=root;
+        }
+        boolean legacy=historical.innerVersion()<19;
+        Struct scope=legacy?root:struct(root.field("common"));
+        collectMedia(legacy,root,legacy?root:struct(root.field("info")),scope);
         if(historical.innerVersion()<19){
             List<ModelDocument.Material> materials=textures(root.field("textures"),true);
             for(Entry entry:mapping(root.field("geos")).entries()){
@@ -126,7 +139,9 @@ final class HistoricalLowering {
         flushPending();
         // Construct the new owner before retiring the input: even a constructor allocation failure
         // must leave the caller's historical model available for retry.
-        var result=new YsmImportResult(variants,resources,reservations);
+        var result=new YsmImportResult(variants,resources,
+                new YsmAssetBundle(soundMedia,soundHashes,audioPages,
+                        new YsmAssetBundle.Languages(languageTables,languageHashes),avatars,gui),reservations);
         historical.close();
         reservations.clear();return result;
     }
@@ -160,6 +175,7 @@ final class HistoricalLowering {
             if(resources.putIfAbsent(key,bytes)!=null)throw new IOException("Historical function resource collision");
         }
     }
+    /** Extract decoded non-runtime fields into bounded, owned resource values before retiring the tree. */
     private void replacement(String type,String key,String identity,Struct source)throws IOException {
         Struct texture=struct(source.field("texture"));
         List<ModelDocument.Material> materials=List.of(material(key,texture,false));
@@ -331,6 +347,113 @@ final class HistoricalLowering {
             byController.put(controllers,shared);
         }
         return HistoricalSceneProjection.forVariant(shared,type,key,policy,token,this::retain);
+    }
+
+    /** Own typed metadata once. Payloads use one lowerer-owned resource store and its budget. */
+    private ResourceKey owned(String path,Binary bytes,long max)throws IOException {
+        if(bytes.size()>max)throw new IOException("Historical media field exceeds its byte limit");
+        ResourceKey key=new ResourceKey(path);if(resources.containsKey(key))return key;
+        if(resources.size()>=policy.maxEntries())throw new DecodeLimitException(ImportErrorCode.RESOURCE_LIMIT,"Historical resource count limit");
+        retain(arrayBytes(bytes.size(),1));
+        byte[] value=bytes.value();
+        if(resources.putIfAbsent(key,value)!=null)throw new IOException("Historical resource collision");
+        return key;
+    }
+    private static HistoricalValue present(Struct source,String name)throws IOException {
+        HistoricalValue raw=source.fields().get(name);
+        if(raw instanceof Presence p)return p.present()?p.value():null;
+        return raw;
+    }
+    private byte[] authoredBytes(HistoricalValue value)throws IOException {
+        if(!(value instanceof Text t))throw new IOException("Expected authored hash");
+        return t.hashEncoding()?t.value().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1):t.value().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    private byte[] authoredHash(HistoricalValue value)throws IOException {
+        if(value==null)return null;
+        byte[] data=authoredBytes(value);if(data.length>1024)throw new IOException("Historical hash byte limit");
+        return data;
+    }
+    private static YsmAssetBundle.ImageEncoding encoding(HistoricalValue value,boolean legacy)throws IOException {
+        if(legacy)return YsmAssetBundle.ImageEncoding.RGBA;
+        return switch((int)uint(value)) {
+            case 1->YsmAssetBundle.ImageEncoding.RGBA;case 2->YsmAssetBundle.ImageEncoding.PNG;
+            case 3->YsmAssetBundle.ImageEncoding.JPG;case 4->YsmAssetBundle.ImageEncoding.WEBP;
+            case 5->YsmAssetBundle.ImageEncoding.AVIF;default->throw new IOException("Unknown historical image encoding");
+        };
+    }
+    private YsmAssetBundle.Image image(HistoricalValue raw,boolean legacy,String path)throws IOException {
+        Struct image=struct(raw);Binary bytes=(Binary)image.field("bytes");
+        int width=Math.toIntExact(uint(image.field("width"))),height=Math.toIntExact(uint(image.field("height")));
+        var encoding=encoding(present(image,"encoding"),legacy);
+        Integer frames=null;
+        if(image.fields().containsKey("frames")) {
+            long n=uint(image.field("frames"));if(n>Integer.MAX_VALUE)throw new IOException("Image frame count overflows");
+            frames=(int)n;
+        }
+        return new YsmAssetBundle.Image(owned(path,bytes,66L<<20),width,height,encoding,frames);
+    }
+    private void collectMedia(boolean legacy,Struct root,Struct info,Struct scope)throws IOException {
+        int version=historical.innerVersion();
+        HistoricalValue rawSounds=present(scope,"sounds");
+        if(rawSounds instanceof Mapping)for(Entry e:mapping(rawSounds).entries()) {
+            token.check();String name=assetName(text(e.key()));HistoricalValue raw=e.value();byte[] hash=null;ResourceKey firstPage=null;
+            if(legacy || version>=27) {
+                Struct wrapped=struct(raw);raw=present(wrapped,"value");hash=authoredHash(present(wrapped,"hash"));
+                if(version>=27 && raw!=null) {
+                    // v27+ uses encoded first/last ranges; each is a separate authored payload.
+                    firstPage=pages(wrapped,"first_page",name);
+                }
+            }
+            if(raw==null)throw new IOException("Present sound has no audio payload");
+            String path="sound-effects/"+soundMedia.size()+".bin";
+            soundMedia.put(name,new YsmAssetBundle.Audio(owned(path,binaryOf(raw),4L<<20),hash));
+            if(firstPage!=null)audioPages.put(name,new YsmAssetBundle.AudioPages(firstPage));
+        }
+        if(legacy && version>=11)hashList(scope,"sound_hashes",soundHashes);
+        HistoricalValue rawLanguages=present(scope,"languages");
+        if(rawLanguages instanceof Mapping)for(Entry e:mapping(rawLanguages).entries()) {
+            String locale=assetName(text(e.key()));HistoricalValue raw=e.value();byte[] hash=null;
+            if(raw instanceof Struct wrapped && wrapped.fields().containsKey("hash") && wrapped.fields().containsKey("value")) {
+                hash=authoredHash(present(wrapped,"hash"));raw=present(wrapped,"value");
+            }
+            if(raw==null)continue;
+            Map<String,String> strings=new LinkedHashMap<>();
+            for(Entry pair:mapping(raw).entries())strings.put(text(pair.key()),text(pair.value()));
+            languageTables.put(locale,strings);
+            if(hash!=null)languageHashes.put(locale,hash);
+        }
+        if(legacy&&version>=18)hashList(scope,"language_hashes",languageHashes);
+        HistoricalValue rawAv=present(legacy?root:info,"avatars");
+        if(rawAv instanceof Mapping)for(Entry e:mapping(rawAv).entries()) {
+            token.check();String name=assetName(text(e.key()));
+            avatars.put(name,image(e.value(),legacy,"avatars/"+avatars.size()+(legacy?".rgba":".image")));
+        }
+        if(!legacy&&version>=20) {
+            HistoricalValue rawGui=present(info,"gui");
+            if(rawGui instanceof Mapping)for(Entry e:mapping(rawGui).entries()) {
+                token.check();String name=assetName(text(e.key()));
+                gui.put(name,image(e.value(),false,"gui/"+gui.size()+".image"));
+            }
+        }
+    }
+    private ResourceKey pages(Struct sound,String field,String name)throws IOException {
+        HistoricalValue raw=present(sound,field);if(raw==null)return null;
+        Struct page=struct(raw);HistoricalValue body=present(page,"bytes");if(body==null)return null;
+        // Preserve bytes and repeat budget once if both sides alias the same immutable media key.
+        String path="sound-pages/"+name+"/"+field+".raw";
+        ResourceKey key=new ResourceKey(path);
+        if(resources.get(key)==null) { ResourceKey made=owned(path,binaryOf(body),4L<<20);return made; }
+        return key;
+    }
+    private void hashList(Struct scope,String field,Map<String,byte[]> target)throws IOException {
+        HistoricalValue raw=present(scope,field);if(raw==null)return;
+        for(Entry e:mapping(raw).entries())target.put(assetName(text(e.key())),authoredHash(e.value()));
+    }
+    private static String assetName(String name)throws IOException {
+        if(name.isEmpty()||name.length()>1024||name.indexOf('\0')>=0)throw new IOException("Unsafe historical asset name");return name;
+    }
+    private static Binary binaryOf(HistoricalValue value)throws IOException {
+        HistoricalValue raw=unwrap(value);if(raw instanceof Binary bytes)return bytes;throw new IOException("Expected historical binary");
     }
     private List<HistoricalValue> quads(Struct bone)throws IOException {
         if(bone.fields().containsKey("quads"))return sequence(bone.field("quads")).values();

@@ -95,7 +95,9 @@ class HistoricalSceneProjectionTest {
         assertEquals(Set.of("1"),key.values().keySet()); assertEquals("catmullrom",text(at(key,"1").values().get("lerp_mode")));
         JsonArray pre=(JsonArray)at(key,"1").values().get("pre"); assertEquals(16,number(pre.values().get(0))); assertEquals("q.anim_time*16",text(pre.values().get(1)));
         assertEquals(2,((JsonArray)at(clip,"timeline").values().get("0.5")).values().size());
-        assertEquals("sound.one",text(at(clip,"sound_effects").values().get("1")));
+        assertTrue(clip.values().get("sound_effects") instanceof JsonArray);
+        var soundEvent=(JsonObject)((JsonArray)clip.values().get("sound_effects")).values().get(0);
+        assertEquals("sound.one",text(soundEvent.values().get("data")));
         assertEquals("HISTORICAL_YSM",text(metadata.values().get("animation_interpolation_profile")));
         assertTrue(at(at(metadata,"historical_scene"),"animation_sets").values().containsKey("1"));
     }
@@ -154,11 +156,14 @@ class HistoricalSceneProjectionTest {
         JsonObject track=at(at(at(clip,"bones"),"root"),"position");
         assertEquals(2,((JsonArray)track.values().get("1")).values().size());
         assertTrue(track.values().containsKey("historical_tick_7fc00000"));
-        // Two sounds at one tick: v3's own dumper keeps one per timestamp (the last wins), so the
-        // loss is recorded as a limitation instead of an array the executable decoder rejects.
-        assertEquals("two",text(at(clip,"sound_effects").values().get("0")));
+        // Same-tick sounds remain ordered event records, with both authored values intact.
+        var sounds=((JsonArray)clip.values().get("sound_effects")).values();
+        assertEquals(2,sounds.size());
+        assertEquals("one",text(((JsonObject)sounds.get(0)).values().get("data")));
+        assertEquals("two",text(((JsonObject)sounds.get(1)).values().get("data")));
+        assertEquals(0,number(((JsonObject)sounds.get(0)).values().get("tick")));
         assertTrue(((JsonArray)at(metadata,"historical_scene").values().get("limitations")).values().stream()
-                .anyMatch(value->text(value).contains("simultaneous sounds")));
+                .noneMatch(value->text(value).contains("simultaneous sounds")));
     }
     @Test void controllerCurvesAndAbsentMolangVariantsNeverBecomeLinearOrZero() throws Exception {
         var clipFields=new LinkedHashMap<>(animation("a").fields());
