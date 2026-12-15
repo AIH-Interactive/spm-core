@@ -158,7 +158,8 @@ class MolangForEachTest {
     @Test void aThousandIterationsEvaluateDeterministicallyAndWithinABoundedTime() {
         var program = MolangProgram.compile("for_each('v.i', 0..999, { v.n = v.n + 1; }); return v.n;");
         var context = new MolangContext(Map.of(), Map.of(), Map.of(), new ScriptBudget(200_000_000, 128, new CancellationToken()));
-        for (int run = 0; run < 40; run++) assertEquals(1000.0, program.evaluate(context));
+        // v.* persists between evaluations, so n advances to 1000, 2000, ... without resetting it.
+        for (int run = 1; run <= 40; run++) assertEquals(1000.0 * run, program.evaluate(context));
         long best = Long.MAX_VALUE;
         for (int run = 0; run < 7; run++) {
             var timedContext = new MolangContext(Map.of(), Map.of(), Map.of(), new ScriptBudget(200_000_000, 128, new CancellationToken()));
