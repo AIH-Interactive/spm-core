@@ -17,14 +17,18 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class ScriptBudget {
     static final int LEASE_SLOT = 67;
     private static final int LEASE_NESTING_SLOT = 68;
+    private static final int QUOTA_REMAINING_SLOT = 69;
+    private static final int QUOTA_STATE_SLOT = 70;
+    private static final int THREAD_SLOTS = 71;
     private static final long LEASE_CHUNK = 64L;
     private static final long LEASE_CHUNK_LARGE = 2048L;
     private static final long LARGE_BUDGET_THRESHOLD = 16384L;
     private final AtomicLong remaining;
+    private final long maximumSteps;
     private final int maximumDepth;
     private final int maximumCallDepth;
     private final CancellationToken cancellation;
-    private final ThreadLocal<int[]> depth = ThreadLocal.withInitial(() -> new int[69]);
+    private final ThreadLocal<int[]> depth = ThreadLocal.withInitial(() -> new int[THREAD_SLOTS]);
 
     public ScriptBudget(long maximumSteps, int maximumDepth, CancellationToken cancellation) {
         this(maximumSteps,maximumDepth,Math.min(64,maximumDepth),cancellation);
@@ -34,6 +38,7 @@ public final class ScriptBudget {
             throw new IllegalArgumentException("Steps must be nonnegative; depth must be 1..256");
         }
         this.remaining = new AtomicLong(maximumSteps);
+        this.maximumSteps = maximumSteps;
         this.maximumDepth = maximumDepth;
         if(maximumCallDepth<1 || maximumCallDepth>64) throw new IllegalArgumentException("Call depth must be 1..64");
         this.maximumCallDepth=maximumCallDepth;
@@ -43,6 +48,7 @@ public final class ScriptBudget {
     /** Charges one step against the shared allowance; it is never restored. */
     public void step() {
         cancellation.check();
+        chargeQuota(depth.get(), 1);
         while (true) {
             long before = remaining.get();
             if (before == 0L) {
@@ -61,6 +67,7 @@ public final class ScriptBudget {
     void steps(long count) {
         if (count <= 0L) return;
         cancellation.check();
+        chargeQuota(depth.get(), count);
         while (true) {
             long before = remaining.get();
             if (before < count) {
@@ -83,6 +90,45 @@ public final class ScriptBudget {
     int[] depthState() { return depth.get(); }
 
     void beginLease(int[] current) { current[LEASE_NESTING_SLOT]++; }
+
+    /**
+     * Starts an independent, non-refundable per-program allowance on this thread. The aggregate
+     * frame budget is still debited for every step; this additional ceiling only limits how much
+     * one program may spend, so a runaway program yields a quota-specific {@code STEPS} while the
+     * outer frame meter keeps its reserve for other programs. Calls may not nest.
+     */
+    void beginProgramQuota(long allowance) {
+        int[] current = depth.get();
+        if (current[QUOTA_STATE_SLOT] != 0) throw new IllegalStateException("Nested program step quota");
+        current[LEASE_SLOT] = 0;
+        current[QUOTA_REMAINING_SLOT] = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, allowance));
+        current[QUOTA_STATE_SLOT] = 1;
+    }
+
+    /** True when the active program quota (not the aggregate frame meter) rejected a charge. */
+    boolean programQuotaExhausted() { return depth.get()[QUOTA_STATE_SLOT] == 2; }
+
+    void endProgramQuota() {
+        int[] current = depth.get();
+        current[QUOTA_REMAINING_SLOT] = 0;
+        current[QUOTA_STATE_SLOT] = 0;
+    }
+
+    private static void chargeQuota(int[] current, long count) {
+        if (current[QUOTA_STATE_SLOT] != 1) return;
+        int remaining = current[QUOTA_REMAINING_SLOT];
+        if (count > remaining) {
+            current[QUOTA_REMAINING_SLOT] = 0;
+            current[QUOTA_STATE_SLOT] = 2;
+            throw new MolangException(MolangException.Reason.STEPS, "Program step budget exhausted");
+        }
+        current[QUOTA_REMAINING_SLOT] = remaining - (int) count;
+    }
+
+    /** Debits a lease chunk reserved from the aggregate meter; the VM consumes it without further calls. */
+    private static void reserveQuota(int[] current, int amount) {
+        chargeQuota(current, amount);
+    }
 
     void endLease(int[] current) {
         if (--current[LEASE_NESTING_SLOT] == 0) {
@@ -113,8 +159,17 @@ public final class ScriptBudget {
             long before = remaining.get();
             if (before == 0L) throw new MolangException(MolangException.Reason.STEPS, "Script step budget exhausted");
             long chunk = before >= LARGE_BUDGET_THRESHOLD ? LEASE_CHUNK_LARGE : LEASE_CHUNK;
+            if (current[QUOTA_STATE_SLOT] == 1) {
+                int quota = current[QUOTA_REMAINING_SLOT];
+                if (quota <= 0) {
+                    current[QUOTA_STATE_SLOT] = 2;
+                    throw new MolangException(MolangException.Reason.STEPS, "Program step budget exhausted");
+                }
+                chunk = Math.min(chunk, quota);
+            }
             int take = (int) Math.min(before, chunk);
             if (remaining.compareAndSet(before, before - take)) {
+                reserveQuota(current, take);
                 current[LEASE_SLOT] = take - 1;
                 return;
             }
@@ -140,8 +195,19 @@ public final class ScriptBudget {
                     continue;
                 }
                 long chunk = before >= LARGE_BUDGET_THRESHOLD ? LEASE_CHUNK_LARGE : LEASE_CHUNK;
-                long take = Math.min(before, Math.max(deficit, chunk));
+                long requested = Math.max(deficit, chunk);
+                if (current[QUOTA_STATE_SLOT] == 1) {
+                    int quota = current[QUOTA_REMAINING_SLOT];
+                    if (quota < deficit) {
+                        current[QUOTA_REMAINING_SLOT] = 0;
+                        current[QUOTA_STATE_SLOT] = 2;
+                        throw new MolangException(MolangException.Reason.STEPS, "Program step budget exhausted");
+                    }
+                    requested = Math.min(requested, quota);
+                }
+                long take = Math.min(before, requested);
                 if (remaining.compareAndSet(before, before - take)) {
+                    reserveQuota(current, (int) take);
                     int nextLease = (int) (take - deficit);
                     current[LEASE_SLOT] = nextLease;
                     return nextLease;
@@ -182,6 +248,9 @@ public final class ScriptBudget {
 
     public long remainingSteps() { return remaining.get() + depth.get()[LEASE_SLOT]; }
 
+    /** Aggregate allowance this meter was created with (the frame ceiling, not the remainder). */
+    long maximumSteps() { return maximumSteps; }
+
     /** Current thread's evaluation depth; concurrent workers keep independent counts. */
     public int activeDepth() { return depth.get()[0]; }
 
@@ -200,6 +269,8 @@ public final class ScriptBudget {
             remaining.addAndGet(unused);
         }
         current[LEASE_NESTING_SLOT] = 0;
+        current[QUOTA_STATE_SLOT] = 0;
+        current[QUOTA_REMAINING_SLOT] = 0;
         current[0] = 0;
         current[1] = 0;
         current[2] = 0;

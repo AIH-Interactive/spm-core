@@ -1,5 +1,11 @@
 package dev.spm.core.scene;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * Cost policy for animation <em>timeline</em> scripts (the per-step instruction lists a pack attaches
  * to a looping clip through {@code timeline}).
@@ -40,6 +46,7 @@ public final class TimelineBudget {
     public static final int MAX_DIVISOR = 8;
 
     private static volatile int instructionsPerStep = DEFAULT_INSTRUCTIONS_PER_STEP;
+    private static volatile long adaptiveStepsPerStep;
 
     private TimelineBudget() { }
 
@@ -55,7 +62,7 @@ public final class TimelineBudget {
     }
 
     /** Restores {@link #DEFAULT_INSTRUCTIONS_PER_STEP}. */
-    public static void reset() { instructionsPerStep = DEFAULT_INSTRUCTIONS_PER_STEP; }
+    public static void reset() { instructionsPerStep = DEFAULT_INSTRUCTIONS_PER_STEP; adaptiveStepsPerStep = 0; }
 
     /**
      * How many steps one budgeted script's cycle is spread over, {@code 1} when the clip fits.
@@ -67,5 +74,106 @@ public final class TimelineBudget {
         if (budget <= 0 || instructions <= budget) return 1;
         int divisor = (instructions + budget - 1) / budget;
         return Math.min(MAX_DIVISOR, Math.max(1, divisor));
+    }
+
+    /**
+     * Cost-based divisor used by adaptive pure-physics scheduling. {@code chargedSteps} is an
+     * observed {@code ScriptBudget} debit (not a count of authored statements); only clips
+     * statically proven by {@link TimelinePurity} may be spread. A non-positive budget or a mixed
+     * clip returns 1, so effects, host calls, keyframes and authored state never get skipped.
+     */
+    public static int divisorForCost(long chargedSteps, boolean purePhysics, long budgetSteps) {
+        if (!purePhysics || budgetSteps <= 0 || chargedSteps <= budgetSteps) return 1;
+        long divisor = (chargedSteps - 1) / budgetSteps + 1;
+        return (int) Math.min(MAX_DIVISOR, Math.max(1L, divisor));
+    }
+
+    /**
+     * Enables measured-cost spreading for statically pure physics clips. The unit is interpreter
+     * charge steps per executed update; {@code <= 0} disables adaptive spreading. The legacy
+     * instruction-count policy remains independently controlled by {@link #instructionsPerStep(int)}.
+     * Both ceilings combine conservatively (the larger divisor wins).
+     */
+    public static void adaptiveStepsPerStep(long steps) {
+        if (steps < 0) throw new IllegalArgumentException("Adaptive step budget must be nonnegative");
+        adaptiveStepsPerStep = steps;
+    }
+
+    public static long adaptiveStepsPerStep() { return adaptiveStepsPerStep; }
+
+    /** Immutable per-clip accounting exposed to hosts for scheduling and diagnostics. */
+    public record ClipUsage(String programId, boolean purePhysics, long executions, long skipped,
+                            long totalChargedSteps, long lastChargedSteps, long ewmaChargedSteps, int lastDivisor) {
+        public ClipUsage {
+            if (programId == null) throw new NullPointerException("programId");
+            if (executions < 0 || skipped < 0 || totalChargedSteps < 0 || lastChargedSteps < 0
+                    || ewmaChargedSteps < 0 || lastDivisor < 1) throw new IllegalArgumentException("Invalid clip usage");
+        }
+    }
+
+    /**
+     * Per-collection measured-cost ledger. It is shared by every overlay of one owner's evaluation
+     * and is independent of other entities, so equal clip names in different models never learn
+     * each other's cost. {@link #snapshot()} returns only immutable copies.
+     */
+    public static final class Planner {
+        private static final class Usage {
+            boolean pure;
+            long executions;
+            long skipped;
+            long total;
+            long last;
+            long ewma;
+            int divisor = 1;
+        }
+        private final Map<String, Usage> usages = new LinkedHashMap<>();
+        private final IdentityHashMap<PoseAnimationLibrary.Clip, Boolean> purity = new IdentityHashMap<>();
+
+        boolean purePhysics(PoseAnimationLibrary.Clip clip) {
+            Boolean cached = purity.get(clip);
+            if (cached == null) {
+                cached = TimelinePurity.isPurePhysics(clip);
+                purity.put(clip, cached);
+            }
+            return cached;
+        }
+
+        int divisorFor(String programId, int instructions, boolean pure, long step) {
+            int divisor = TimelineBudget.divisorFor(instructions);
+            long adaptiveBudget = adaptiveStepsPerStep;
+            if (adaptiveBudget > 0 && pure) {
+                Usage usage = usages.get(programId);
+                long measured = usage == null ? 0 : usage.ewma;
+                divisor = Math.max(divisor, TimelineBudget.divisorForCost(measured, true, adaptiveBudget));
+            }
+            Usage usage = usages.computeIfAbsent(programId, key -> new Usage());
+            usage.pure = pure;
+            usage.divisor = divisor;
+            return divisor;
+        }
+
+        void record(String programId, boolean pure, long chargedSteps, boolean executed) {
+            Usage usage = usages.computeIfAbsent(programId, key -> new Usage());
+            usage.pure = pure;
+            if (!executed) {
+                usage.skipped++;
+                return;
+            }
+            usage.executions++;
+            usage.last = Math.max(0, chargedSteps);
+            usage.total = Math.addExact(usage.total, Math.max(0, chargedSteps));
+            usage.ewma = usage.executions == 1 ? usage.last : (usage.ewma * 7 + usage.last) / 8;
+        }
+
+        /** Immutable snapshot of all measured clips in stable first-seen order. */
+        public synchronized List<ClipUsage> snapshot() {
+            List<ClipUsage> result = new ArrayList<>(usages.size());
+            for (Map.Entry<String, Usage> entry : usages.entrySet()) {
+                Usage usage = entry.getValue();
+                result.add(new ClipUsage(entry.getKey(), usage.pure, usage.executions, usage.skipped,
+                        usage.total, usage.last, usage.ewma, usage.divisor));
+            }
+            return List.copyOf(result);
+        }
     }
 }

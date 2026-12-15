@@ -18,6 +18,14 @@ final class MolangPhysics {
         return result;
     }
 
+    /** Restores this live owner-confined physics state from a private savepoint. */
+    void restoreFrom(MolangPhysics snapshot) {
+        filters.clear();
+        snapshot.filters.forEach((key, value) -> filters.put(key, value.copy()));
+        lastSeconds = snapshot.lastSeconds;
+        hasClock = snapshot.hasClock;
+    }
+
     void advance(double seconds, ScriptBudget budget) {
         budget.step(); finite(seconds);
         if (seconds < 0 || (hasClock && seconds < lastSeconds))
