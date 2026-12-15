@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AnimationBatchEvaluatorTest {
     private static final long STEP_NS = 16_666_667L;
+    private static volatile long isolatedAfterPoolCost = -1;
 
     private static ModelDocument.JsonObject obj(Object... kv) {
         Map<String, ModelDocument.JsonValue> map = new LinkedHashMap<>();
@@ -141,17 +143,51 @@ class AnimationBatchEvaluatorTest {
             assertTrue(results.get(0).succeeded());
             assertTrue(results.get(1).succeeded());
 
-            // Exhaust budget on one isolated task, verify sibling task on pooled thread still succeeds cleanly.
-            var tiny = bundle.createCodedCollection(12, 3L, bundle.createVariableScope());
-            var healthy = bundle.createCodedCollection(12, 4L, bundle.createVariableScope());
+            // The unmodified sample dance fits in a normal frame. Use a genuinely budget-bound
+            // animation for the failure half, not a few fixed steps that never exhaust it.
+            var microFrame = new Skeleton(List.of("root"), new int[]{-1}, new float[]{0,0,0});
+            var microDocument = new ModelDocument("budget", "ysm-raw-v2", microFrame,
+                    List.of(), BonePose.identity(1), List.of(), List.of(), obj("animations", obj("bounded", obj(
+                    "loop", true, "animation_length", 1.0, "timeline", obj("0", "loop(5000, { v.n = (v.n ?? 0) + 1; });")))));
+            var microLib = PoseAnimationLibrary.fromModel(microDocument, new ScriptBudget(1_000_000, 128, new CancellationToken()));
+            var microCtrl = PoseControllerDefinition.decode(obj("animation_controllers", obj("bounded",
+                    obj("states", obj("default", obj("animations", List.of("bounded")))))),
+                    "bounded", microLib, new ScriptBudget(1_000_000, 128, new CancellationToken()));
+            var budgetDefs = List.of(CodedControllerDefinition.hostDriven("bounded", 0, false, microCtrl));
+            var budgetRuntime = PreanalysisBundle.compile("sha256:batch-budget", microFrame, BonePose.identity(1),
+                    microLib, Map.of("bounded", microCtrl), budgetDefs, Map.of(), MolangHooks.empty());
+            var tinyBundle = bundle.createVariableScope();
+            var healthyBundle = bundle.createVariableScope();
+            var tiny = budgetRuntime.createCodedCollection(12, 3L, tinyBundle);
+            var healthy = bundle.createCodedCollection(12, 4L, healthyBundle);
             var mixed = List.of(
-                    new AnimationBatchEvaluator.Task(tiny, 0, 0, inputs, 5L, 128, new CancellationToken()),
+                    new AnimationBatchEvaluator.Task(tiny, 0, 0, new SceneInputs(Map.of()), 500L, 128, new CancellationToken()),
                     AnimationBatchEvaluator.Task.of(healthy, 0, 0, inputs));
             var mixedResults = AnimationBatchEvaluator.evaluateBatch(mixed, pool);
-            assertFalse(mixedResults.get(0).succeeded());
-            assertInstanceOf(MolangException.class, mixedResults.get(0).failure());
-            assertEquals(MolangException.Reason.STEPS, ((MolangException) mixedResults.get(0).failure()).reason());
+            isolatedAfterPoolCost=healthy.lastCost().totalChargedSteps();
+            // The primary was contained by its own quota: its outer frame still publishes the safe
+            // fallback (remaining 59). Inspect attribution, not an API exception absent by design.
+            Objects.requireNonNull(mixedResults.get(0).frame());
+            var failedCost=tiny.lastCost().controllers().get(0);
+            assertTrue(failedCost.degraded(),"the exhausted 500-step program is degraded independently");
+            assertTrue(failedCost.chargedSteps()>0 && failedCost.chargedSteps()<=500,"the real 5000-step timeline reaches its 500-step quota");
+            assertEquals(1,failedCost.executions());
+            assertTrue(mixedResults.get(0).frame().variables().isEmpty(),"the failed program publishes no partial variable writes");
+            assertFalse(mixedResults.get(0).frame().variables().containsKey("n"));
+            assertTrue(mixedResults.get(0).frame().effects().isEmpty());
+            assertEquals(59,mixedResults.get(0).remainingSteps(),"the primary retains frame-level reserve; it is not an exception path");
             assertTrue(mixedResults.get(1).succeeded());
+            assertEquals(1.0, mixedResults.get(1).frame().variables().get("step_count"), 0.0);
+            assertTrue(isolatedAfterPoolCost>0,"the healthy sibling really ran on a pooled thread");
+            var healthyCost=healthy.lastCost();
+            assertTrue(healthyCost.totalChargedSteps()>0,"the healthy sibling really ran");
+            assertFalse(healthyCost.degraded(),"healthy sibling must never inherit the primary's failed debit");
+            assertEquals(4_000_000L,mixed.get(1).maxSteps(),"sibling retains its own full frame allowance");
+            // The unmodified dance still runs on a newly created healthy owner with a large independent budget.
+            var nextFrame=healthy.evaluate(1,STEP_NS,inputs,new ScriptBudget(4_000_000,128,new CancellationToken()));
+            assertTrue(nextFrame.variables().get("step_count")>0.0);
+            assertTrue(nextFrame.variables().containsKey("scaled"));
+            assertArrayEquals(mixedResults.get(1).frame().pose().rotations(),nextFrame.pose().rotations(),0.0f);
         } finally {
             pool.shutdownNow();
         }
