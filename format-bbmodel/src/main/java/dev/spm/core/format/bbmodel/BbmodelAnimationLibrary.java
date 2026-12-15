@@ -462,7 +462,9 @@ public final class BbmodelAnimationLibrary {
             var context = new MolangContext(Map.of("anim_time", authored, "delta_time", deltaSeconds,
                     "life_time", seconds), Map.of(), Map.of(), budget);
             double value = update.evaluate(context);
-            return Double.isFinite(value) ? value : authored;
+            // Match the coded sampler: a negative or non-finite rewrite falls back to the authored
+            // time instead of evaluating Molang keys at an unrepresentable playhead.
+            return Double.isFinite(value) && value >= 0.0 ? value : authored;
         } catch (RuntimeException unreadable) {
             return authored;
         }
