@@ -93,6 +93,47 @@ final class AdapterRoutingTest {
         assertEquals(0, budget.used());
     }
 
+    @Test void mxcMagicRoutesMalformedContainersWithoutLeakingCredits() {
+        var parser = new SpmModelParser();
+        var budget = new ResourceBudget(1<<20);
+        byte[] signature = dev.spm.core.format.mxc.AssetContainerConstant.magic();
+        for (var hint : List.of(FormatHint.AUTO, FormatHint.YSM_V3)) {
+            var failure = assertThrows(ModelImportException.class, () -> parser.importModel(request(hint,signature,budget)));
+            assertEquals(ImportErrorCode.MALFORMED_INPUT, failure.diagnostic().code());
+            assertEquals(0,budget.used());
+        }
+        var mismatch = assertThrows(ModelImportException.class,
+                () -> parser.importModel(request(FormatHint.YSM_V3,new byte[]{1,2,3},budget)));
+        assertEquals(ImportErrorCode.UNSUPPORTED_FORMAT,mismatch.diagnostic().code());
+        assertEquals(0,budget.used());
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="spm.mxc.corpus",matches=".+")
+    void mxcCorpusRoutesWithMagicAndExplicitHint() throws Exception {
+        var parser = new SpmModelParser();
+        try (var stream = java.nio.file.Files.list(java.nio.file.Path.of(System.getProperty("spm.mxc.corpus")))) {
+            var files = stream.filter(f -> f.toString().endsWith(".mxc")).toList();
+            assertEquals(5,files.size());
+            for (var file : files) {
+                var source = new ModelSource("sample",new ResourceKey("model.bin"),key -> java.nio.file.Files.newInputStream(file));
+                for (var hint : List.of(FormatHint.AUTO,FormatHint.YSM_V3)) {
+                    var budget = new ResourceBudget(1L<<30);
+                    try (var result = parser.importModel(new ImportRequest(source,hint,DecodePolicy.localModel(),budget,new CancellationToken()))) {
+                        var model = result.models().stream().filter(m -> m.key().equals("main")).findFirst().orElseThrow();
+                        var doc = model.asset().document();
+                        assertEquals("ysm-v3",doc.sourceFormat());
+                        assertFalse(doc.meshes().isEmpty());
+                        assertTrue(doc.meshes().get(0).vertices().vertexCount()>0);
+                        assertTrue(doc.metadata().values().containsKey("animations"));
+                        assertFalse(result.diagnostics().isEmpty());
+                    }
+                    assertEquals(0,budget.used());
+                }
+            }
+        }
+    }
+
     private static <T> T assertPresent(Optional<T> value) {
         assertTrue(value.isPresent(), "expected a value");
         return value.orElseThrow();

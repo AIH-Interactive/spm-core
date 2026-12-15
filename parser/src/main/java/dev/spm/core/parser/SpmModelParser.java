@@ -1,6 +1,7 @@
 package dev.spm.core.parser;
 
 import dev.spm.core.api.*;
+import dev.spm.core.format.mxc.MxcModelAdapter;
 import dev.spm.core.format.bbmodel.BbmodelModelAdapter;
 import dev.spm.core.format.bedrock.BedrockModelAdapter;
 import dev.spm.core.format.common.ImportTransaction;
@@ -34,6 +35,7 @@ public final class SpmModelParser implements ModelImporter {
         var registered=new ArrayList<>(List.copyOf(extensions));
         addIfAbsent(registered, BedrockModelAdapter.class, BedrockModelAdapter::new);
         addIfAbsent(registered, BbmodelModelAdapter.class, BbmodelModelAdapter::new);
+        addIfAbsent(registered, MxcModelAdapter.class, MxcModelAdapter::new);
         addIfAbsent(registered, YsmModelAdapter.class, YsmModelAdapter::new);
         addIfAbsent(registered, V3dModelAdapter.class, V3dModelAdapter::new);
         addIfAbsent(registered, GltfModelImporter.class, GltfModelImporter::new);

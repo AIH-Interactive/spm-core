@@ -2,6 +2,7 @@ dependencies {
     api project(':api')
     implementation project(':format-common')
     implementation project(':format-ysm')
+    implementation project(':format-mxc')
     implementation project(':format-bedrock')
     implementation project(':format-bbmodel')
     implementation project(':format-v3d')
@@ -12,6 +13,8 @@ dependencies {
     testImplementation project(':render-cpu')
 }
 tasks.named('test') {
+    def mxcCorpus = providers.gradleProperty('spmMxcCorpus')
+    if (mxcCorpus.isPresent()) systemProperty 'spm.mxc.corpus', mxcCorpus.get()
     def nativeLibrary = providers.gradleProperty('spmNativeLibrary')
     if(nativeLibrary.isPresent()) systemProperty 'spm.native.library', nativeLibrary.get()
     def corpus = providers.gradleProperty('spmCorpusDirectory')
