@@ -36,14 +36,29 @@ class HostBindingRequestTest {
         assertEquals(1,committed.variables().get("n"));
         assertTrue(meter.remainingSteps()<afterFailure);
     }
-    @Test void repeatedStatefulEffectCallsHaveDifferentRequestsAndSampledResults() {
+    @Test void repeatedEffectCallsShareOneRequestIndependentOfOccurrence() {
         var arguments=List.<MolangValue>of(MolangValue.number(0),MolangValue.text("sound"));
         var first=new MolangBindings.Call("ysm.play_sound",arguments,0);
         var second=new MolangBindings.Call("ysm.play_sound",arguments,1);
+        assertEquals(first,second);
+        assertEquals(first.hashCode(),second.hashCode());
         var context=new MolangContext(new SceneInputs(Map.of(),new MolangBindings(Map.of(),
-                Map.of(first,MolangValue.bool(true),second,MolangValue.bool(false)))),Map.of(),Map.of(),budget());
-        assertEquals(MolangValue.bool(false),MolangProgram.compile("ysm.play_sound(0,'sound'); ysm.play_sound(0,'sound')").evaluateValue(context));
-        assertNotEquals(first,second);
+                Map.of(first,MolangValue.bool(true)))),Map.of(),Map.of(),budget());
+        assertEquals(MolangValue.bool(true),MolangProgram.compile("ysm.play_sound(0,'sound'); ysm.play_sound(0,'sound')").evaluateValue(context));
         assertThrows(IllegalArgumentException.class,()->new MolangBindings.Call("q.x",List.of(),-2));
+    }
+
+    @Test void effectRequestStillDependsOnEveryEvaluatedArgument() {
+        var first=new MolangBindings.Call("ysm.play_sound",List.of(MolangValue.number(0),MolangValue.text("sound")),0);
+        var changedVolume=new MolangBindings.Call("ysm.play_sound",List.of(MolangValue.number(0.5),MolangValue.text("sound")),0);
+        assertNotEquals(first,changedVolume);
+        var exactOnly=new MolangBindings(Map.of(),Map.of(first,MolangValue.bool(true)));
+        var context=new MolangContext(new SceneInputs(Map.of(),exactOnly),Map.of(),Map.of(),budget());
+        // The literal snapshot covers the first call; changing an evaluated argument must miss the
+        // exact table rather than reusing the previous result by name or by occurrence.
+        var failure=assertThrows(MolangException.class,()->MolangProgram.compile("ysm.play_sound(0.5,'sound')").evaluateValue(context));
+        assertEquals(MolangException.Reason.UNKNOWN_FUNCTION,failure.reason());
+        assertEquals(changedVolume,failure.bindingRequest().orElseThrow());
+        assertEquals(MolangValue.bool(true),exactOnly.call("ysm.play_sound",List.of(MolangValue.number(0),MolangValue.text("sound")),37));
     }
 }

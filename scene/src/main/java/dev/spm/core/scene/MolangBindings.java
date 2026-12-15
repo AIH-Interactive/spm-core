@@ -44,7 +44,12 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
         public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof Call other)) return false;
-            if (occurrence != other.occurrence || !name.equals(other.name) || !controllerScope.equals(other.controllerScope)) return false;
+            // A host value is identified by what was called (normalized name + evaluated arguments),
+            // not by where the call happened to appear in this evaluation. In particular effect calls
+            // are queued as a side effect; their ordinal inside a controller is not part of their value
+            // identity. Keeping occurrence out of equality/hashCode also makes an unscoped exact
+            // snapshot reusable when a later evaluation reaches the same call at another occurrence.
+            if (!name.equals(other.name) || !controllerScope.equals(other.controllerScope)) return false;
             int n = arguments.size();
             if (n != other.arguments.size()) return false;
             for (int i = 0; i < n; i++) {
@@ -55,7 +60,6 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
         @Override
         public int hashCode() {
             int h = name.hashCode();
-            h = 31 * h + Long.hashCode(occurrence);
             h = 31 * h + controllerScope.hashCode();
             int lh = 1;
             for (int i = 0, n = arguments.size(); i < n; i++) {
@@ -113,16 +117,13 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
         private static final class FastKey {
             final String name;
             final List<MolangValue> args;
-            final long occurrence;
             final String scope;
             final int hash;
-            FastKey(String name, List<MolangValue> args, long occurrence, String scope) {
+            FastKey(String name, List<MolangValue> args, String scope) {
                 this.name = name;
                 this.args = args;
-                this.occurrence = occurrence;
                 this.scope = scope;
                 int h = name.hashCode();
-                h = 31 * h + Long.hashCode(occurrence);
                 h = 31 * h + scope.hashCode();
                 int lh = 1;
                 for (int i = 0, n = args.size(); i < n; i++) {
@@ -134,8 +135,7 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
             @Override public boolean equals(Object o) {
                 if (this == o) return true;
                 if (!(o instanceof FastKey other)) return false;
-                if (hash != other.hash || occurrence != other.occurrence
-                        || !name.equals(other.name) || !scope.equals(other.scope)) return false;
+                if (hash != other.hash || !name.equals(other.name) || !scope.equals(other.scope)) return false;
                 int n = args.size();
                 if (n != other.args.size()) return false;
                 for (int i = 0; i < n; i++) {
@@ -166,7 +166,7 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
             java.util.HashSet<String> others = null;
             for (var e : copy.entrySet()) {
                 Call c = e.getKey();
-                if (c.occurrence() == -1L && c.controllerScope().isEmpty()
+                if (c.controllerScope().isEmpty()
                         && c.arguments().size() == 1
                         && c.arguments().get(0) instanceof MolangValue.TextValue tv) {
                     if (byText == null) byText = new HashMap<>(4);
@@ -177,7 +177,7 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
                         othersMap = new HashMap<>(8);
                     }
                     others.add(c.name());
-                    othersMap.put(new FastKey(c.name(), c.arguments(), c.occurrence(), c.controllerScope()), e.getValue());
+                    othersMap.put(new FastKey(c.name(), c.arguments(), c.controllerScope()), e.getValue());
                 }
             }
             Map<String, Map<String, MolangValue>> textMap = Map.of();
@@ -194,9 +194,9 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
             Map<String, MolangValue> m = singleTextDefault.get(normalizedName);
             return m != null ? m.get(textArg) : null;
         }
-        MolangValue lookupOther(String normalizedName, List<MolangValue> args, long occurrence, String scope) {
+        MolangValue lookupOther(String normalizedName, List<MolangValue> args, String scope) {
             if (otherNames.isEmpty() || !otherNames.contains(normalizedName)) return null;
-            return otherFast.get(new FastKey(normalizedName, args, occurrence, scope));
+            return otherFast.get(new FastKey(normalizedName, args, scope));
         }
         @Override public int size() { return delegate.size(); }
         @Override public boolean isEmpty() { return delegate.isEmpty(); }
@@ -212,12 +212,12 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
     /** Zero-list fast path for 1-arg calls with already-normalized lowercase names from {@link MolangContext}. */
     MolangValue call1Normalized(String normalizedName, MolangValue arg0, long occurrence, String controllerScope) {
         if (calls instanceof IndexedCalls ic) {
-            if (occurrence == -1L && controllerScope.isEmpty() && arg0 instanceof MolangValue.TextValue tv) {
+            if (controllerScope.isEmpty() && arg0 instanceof MolangValue.TextValue tv) {
                 MolangValue hit = ic.lookupSingleText(normalizedName, tv.value());
                 if (hit != null) return hit;
             }
             if (!ic.otherNames.isEmpty() && ic.otherNames.contains(normalizedName)) {
-                MolangValue hit = ic.lookupOther(normalizedName, List.of(arg0), occurrence, controllerScope);
+                MolangValue hit = ic.lookupOther(normalizedName, List.of(arg0), controllerScope);
                 if (hit != null) return hit;
             }
         }
@@ -226,13 +226,13 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
     /** Package-private fast path for already-normalized lowercase names from {@link MolangContext}. */
     MolangValue callNormalized(String normalizedName, List<MolangValue> immutableArgs, long occurrence, String controllerScope) {
         if (calls instanceof IndexedCalls ic) {
-            if (occurrence == -1L && controllerScope.isEmpty()
+            if (controllerScope.isEmpty()
                     && immutableArgs.size() == 1
                     && immutableArgs.get(0) instanceof MolangValue.TextValue tv) {
                 MolangValue hit = ic.lookupSingleText(normalizedName, tv.value());
                 if (hit != null) return hit;
             }
-            MolangValue hit = ic.lookupOther(normalizedName, immutableArgs, occurrence, controllerScope);
+            MolangValue hit = ic.lookupOther(normalizedName, immutableArgs, controllerScope);
             if (hit != null) return hit;
         }
         return callNormalizedSlow(normalizedName, immutableArgs, occurrence, controllerScope);
