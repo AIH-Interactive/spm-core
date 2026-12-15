@@ -50,6 +50,47 @@ public final class Blake3 {
         return new String(text);
     }
 
+    /** Incremental hashing retains only the final chunk and complete left subtrees. */
+    static Hasher newHasher() { return new Hasher(); }
+
+    static final class Hasher {
+        private final byte[] chunk = new byte[CHUNK_LEN];
+        private final java.util.ArrayDeque<int[]> left = new java.util.ArrayDeque<>();
+        private int used;
+        private long chunks;
+
+        Hasher update(byte[] input, int offset, int length) {
+            java.util.Objects.checkFromIndexSize(offset, length, input.length);
+            while (length > 0) {
+                if (used == CHUNK_LEN) {
+                    int[] cv = chunkCv(chunk, 0, used, chunks);
+                    for (long count = ++chunks; (count & 1) == 0; count >>>= 1) {
+                        cv = parentCv(left.pop(), cv);
+                    }
+                    left.push(cv);
+                    used = 0;
+                }
+                int n = Math.min(CHUNK_LEN - used, length);
+                System.arraycopy(input, offset, chunk, used, n);
+                used += n;
+                offset += n;
+                length -= n;
+            }
+            return this;
+        }
+
+        byte[] digest() {
+            if (left.isEmpty()) return chunkOutput(chunk, 0, used, 0, true);
+            int[] cv = chunkCv(chunk, 0, used, chunks);
+            var nodes = left.iterator();
+            while (true) {
+                int[] lhs = nodes.next();
+                if (!nodes.hasNext()) return parentRoot(lhs, cv);
+                cv = parentCv(lhs, cv);
+            }
+        }
+    }
+
     private static byte[] rootOutput(byte[] input, int offset, int length) {
         if (length <= CHUNK_LEN) return chunkOutput(input, offset, length, 0, true);
         int chunks = (length + CHUNK_LEN - 1) >>> 10;
@@ -57,6 +98,10 @@ public final class Blake3 {
         int leftLength = leftChunks << 10;
         int[] left = subtreeCv(input, offset, leftLength, 0);
         int[] right = subtreeCv(input, offset + leftLength, length - leftLength, leftChunks);
+        return parentRoot(left, right);
+    }
+
+    private static byte[] parentRoot(int[] left, int[] right) {
         int[] parentBlock = new int[16];
         System.arraycopy(left, 0, parentBlock, 0, 8);
         System.arraycopy(right, 0, parentBlock, 8, 8);

@@ -107,21 +107,18 @@ public final class AssetContainer implements ChunkDataSource, AutoCloseable {
             }
             return verified(type, chunk, logical, credit);
         }
-        if (!chunk.encoding().isEmpty()) {
-            if (chunk.decodeSize() != 0) throw new MxcFormatException(MxcFormatException.Reason.MALFORMED,
+        // Image chunks hash the encoded bytes. The size word packs two 16-bit dimensions.
+        if ("WEBP".equals(chunk.encoding()) || "AVIF".equals(chunk.encoding())) {
+            long pixels = (long) (chunk.decodeSize() >>> 16) * (chunk.decodeSize() & 0xffff);
+            if (chunk.decodeSize() != 0 && pixels == 0) {
+                throw new MxcFormatException(MxcFormatException.Reason.MALFORMED, "Incomplete image dimensions: " + type);
+            }
+            if (pixels > policy.maxExpandedBytes() / 4) {
+                throw new MxcFormatException(MxcFormatException.Reason.LIMIT, "Image exceeds expansion limit: " + type);
+            }
+        } else if (!chunk.encoding().isEmpty() && chunk.decodeSize() != 0) {
+            throw new MxcFormatException(MxcFormatException.Reason.MALFORMED,
                     "Non-empty decoding for stored encoding: " + chunk.encoding());
-            if (chunk.size() > policy.maxExpandedBytes()) {
-                throw new MxcFormatException(MxcFormatException.Reason.LIMIT, "Chunk exceeds expansion limit: " + type);
-            }
-            ResourceBudget.Reservation credit = budget.reserve(chunk.size());
-            byte[] logical;
-            try {
-                logical = Arrays.copyOfRange(storedView, chunk.offset(), chunk.offset() + chunk.size());
-            } catch (RuntimeException failure) {
-                credit.close();
-                throw failure;
-            }
-            return verified(type, chunk, logical, credit);
         }
         if (chunk.size() > policy.maxExpandedBytes()) {
             throw new MxcFormatException(MxcFormatException.Reason.LIMIT, "Chunk exceeds expansion limit: " + type);

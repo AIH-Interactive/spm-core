@@ -90,7 +90,7 @@ def audit(root: Path, require_jars: bool = False) -> dict:
                     and p.parent.parent.parent.name not in {'verification', 'integration-tests'}]
     if require_jars:
         expected = {'api', 'codec', 'format-ysm', 'format-bedrock', 'format-bbmodel', 'scene', 'script-lua',
-                    'acceleration-api', 'native-jni', 'render-cpu', 'runtime', 'format-v3d', 'format-common', 'parser', 'format-gltf', 'format-figura'}
+                    'acceleration-api', 'native-jni', 'render-cpu', 'runtime', 'format-v3d', 'format-common', 'parser', 'format-gltf', 'format-figura', 'format-mxc'}
         built = {p.parent.parent.parent.name for p in runtime_jars}
         for missing in sorted(expected - built):
             errors.append(f'{missing}: expected runtime jar missing')

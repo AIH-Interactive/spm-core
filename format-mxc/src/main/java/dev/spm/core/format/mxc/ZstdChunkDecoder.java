@@ -87,7 +87,7 @@ final class ZstdChunkDecoder {
             long dictionaryId = 0;
             for (int i = 0; i < dictionaryBytes; i++) dictionaryId |= (bytes[cursor++] & 255L) << (i * 8);
             if (dictionaryFlag != 0) throw malformed("zstd external dictionaries are not accepted");
-            int fcsBytes = fcsFlag == 0 ? (singleSegment ? 1 : 0) : 1 << (fcsFlag + 1);
+            int fcsBytes = fcsFlag == 0 ? (singleSegment ? 1 : 0) : 1 << fcsFlag;
             if (cursor > end - fcsBytes) throw malformed("Truncated zstd content size");
             long declared = 0;
             for (int i = 0; i < fcsBytes; i++) declared |= (bytes[cursor++] & 255L) << (i * 8);

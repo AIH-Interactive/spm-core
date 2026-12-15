@@ -55,7 +55,7 @@ class Blake3Test {
         assertEquals(35, checked);
         byte[] a = new byte[1025]; for (int i=0;i<a.length;i++) a[i]=(byte)i;
         assertThrows(IndexOutOfBoundsException.class, () -> Blake3.newHasher().update(a, 1, 1025));
-        assertEquals(64, Blake3.newHasher().update(a, 0, 0).digest().length);
+        assertEquals(Blake3.HASH_SIZE, Blake3.newHasher().update(a, 0, 0).digest().length);
     }
 
     @Test void hashesSubrangesAndCanonicalEmptyDigest() {

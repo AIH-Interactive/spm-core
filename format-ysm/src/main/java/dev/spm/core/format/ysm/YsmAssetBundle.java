@@ -53,7 +53,6 @@ public final class YsmAssetBundle {
 
     /**
      * @param frameCount optional (legacy/modern pre-v23 have no authored frame count)
-     * @param firstPage,lastPage optional encoded audio range for the corresponding sound key
      */
     public record Image(ResourceKey bytes, int width, int height, ImageEncoding encoding, Integer frameCount) {
         public Image { Objects.requireNonNull(bytes, "bytes"); Objects.requireNonNull(encoding, "encoding"); }

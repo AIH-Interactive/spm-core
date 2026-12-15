@@ -107,7 +107,7 @@ public final class AssetContainerReader {
             cursor = type.next;
             ShortString encoding = shortString(source, cursor, tableLimit, policy, token);
             cursor = encoding.next;
-            if (cursor > tableLimit - 14) throw malformed("Truncated chunk descriptor");
+            if (cursor > tableLimit - (13 + AssetContainerConstant.HASH_SIZE)) throw malformed("Truncated chunk descriptor");
             int size = i32(source, cursor); cursor += 4;
             int decodeSize = i32(source, cursor); cursor += 4;
             int flags = i32(source, cursor); cursor += 4;

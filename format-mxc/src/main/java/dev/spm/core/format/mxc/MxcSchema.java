@@ -20,6 +20,14 @@ import java.util.Objects;
 public final class MxcSchema {
     private MxcSchema() {}
 
+    private static MxcFormatException malformed(String message) { return new MxcFormatException(MxcFormatException.Reason.MALFORMED, message); }
+    private static int enum32(long value) throws IOException { return (int) uint32(value); }
+    private static boolean boolean32(long value) throws IOException {
+        if (value != 0 && value != 1) throw malformed("Illegal protobuf boolean encoding");
+        return value != 0;
+    }
+    private static int signed32(long value) { return (int) value; }
+    private static Integer presentEnum(long value) throws IOException { return enum32(value); }
     private static ProtoReader reader(byte[] bytes, DecodePolicy policy, CancellationToken token) throws IOException {
         Objects.requireNonNull(bytes); Objects.requireNonNull(policy); Objects.requireNonNull(token);
         return new ProtoReader(bytes, 0, bytes.length, 0, new ProtoReader.ProtoScope(policy, token));
@@ -229,9 +237,9 @@ public final class MxcSchema {
         Info info = new Info(List.of(), new Properties("", false, ""), settingsEmpty(), null, null, null, null);
         while (r.next()) {
             switch (r.field()) {
-                case 1 -> { if (r.wire() == 2) targets.add(renderTarget(r.message())); else r.skipUnknown(r.wire()); }
-                case 2 -> { if (r.wire() == 2) common = common(r.message()); else r.skipUnknown(r.wire()); }
-                case 3 -> { if (r.wire() == 2) info = info(r.message()); else r.skipUnknown(r.wire()); }
+                case 1 -> { if (r.wire() == 2) add(r, targets, renderTarget(r.message())); else r.rejectKnownWire(); }
+                case 2 -> { if (r.wire() == 2) common = common(r.message()); else r.rejectKnownWire(); }
+                case 3 -> { if (r.wire() == 2) info = info(r.message()); else r.rejectKnownWire(); }
                 default -> r.skipUnknown(r.wire());
             }
         }
@@ -248,14 +256,14 @@ public final class MxcSchema {
         ModelStats stats = null; List<String> roaming = new ArrayList<>();
         while (r.next()) {
             switch (r.field()) {
-                case 1 -> { if (r.wire() == 2) id = r.string(); else r.skipUnknown(r.wire()); }
-                case 2 -> { if (r.wire() == 0) kind = (int) r.varint(); else r.skipUnknown(r.wire()); }
-                case 3 -> { if (r.wire() == 2) { r.scope.item(); match.add(r.string()); } else r.skipUnknown(r.wire()); }
-                case 4 -> { if (r.wire() == 0) blobId = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-                case 5 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); textures.put(e.key, pbrTextureSet(e.value)); } else r.skipUnknown(r.wire()); }
-                case 6 -> { if (r.wire() == 2) settings = modelSettings(r.message()); else r.skipUnknown(r.wire()); }
-                case 7 -> { if (r.wire() == 2) stats = modelStats(r.message()); else r.skipUnknown(r.wire()); }
-                case 8 -> { if (r.wire() == 2) { r.scope.item(); roaming.add(r.string()); } else r.skipUnknown(r.wire()); }
+                case 1 -> { if (r.wire() == 2) id = r.string(); else r.rejectKnownWire(); }
+                case 2 -> { if (r.wire() == 0) kind = enum32(r.varint()); else r.rejectKnownWire(); }
+                case 3 -> { if (r.wire() == 2) { r.scope.item(); add(r, match, r.string()); } else r.rejectKnownWire(); }
+                case 4 -> { if (r.wire() == 0) blobId = uint32(r.varint()); else r.rejectKnownWire(); }
+                case 5 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); if (!textures.containsKey(e.key())) r.scope.collection(textures.size() + 1L); textures.put(e.key, pbrTextureSet(e.value)); } else r.rejectKnownWire(); }
+                case 6 -> { if (r.wire() == 2) settings = modelSettings(r.message()); else r.rejectKnownWire(); }
+                case 7 -> { if (r.wire() == 2) stats = modelStats(r.message()); else r.rejectKnownWire(); }
+                case 8 -> { if (r.wire() == 2) { r.scope.item(); add(r, roaming, r.string()); } else r.rejectKnownWire(); }
                 default -> r.skipUnknown(r.wire());
             }
         }
@@ -264,9 +272,9 @@ public final class MxcSchema {
     private static PbrTextureSet pbrTextureSet(ProtoReader r) throws IOException {
         r.scope.object(); Image uv = null, normal = null, specular = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) uv = image(r.message()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) normal = image(r.message()); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) specular = image(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) uv = image(r.message()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) normal = image(r.message()); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) specular = image(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new PbrTextureSet(uv, normal, specular);
@@ -274,11 +282,11 @@ public final class MxcSchema {
     private static Image image(ProtoReader r) throws IOException {
         r.scope.object(); long blobId = 0, width = 0, height = 0, frames = 0; String format = "";
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 0) blobId = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) format = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 0) width = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 0) height = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 0) frames = uint32(r.varint()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 0) blobId = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) format = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 0) width = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 0) height = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 0) frames = uint32(r.varint()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Image(blobId, format, width, height, frames);
@@ -286,12 +294,12 @@ public final class MxcSchema {
     private static ModelSettings modelSettings(ProtoReader r) throws IOException {
         r.scope.object(); float hs = 0, ws = 0; boolean rl = false, fc = false, gnl = false, mm = false;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 5) hs = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 5) ws = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 0) rl = r.varint() != 0; else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 0) fc = r.varint() != 0; else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 0) gnl = r.varint() != 0; else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 0) mm = r.varint() != 0; else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 5) hs = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 5) ws = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 0) rl = r.varint() != 0; else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 0) fc = r.varint() != 0; else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 0) gnl = r.varint() != 0; else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 0) mm = r.varint() != 0; else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(hs, ws);
@@ -300,9 +308,9 @@ public final class MxcSchema {
     private static ModelStats modelStats(ProtoReader r) throws IOException {
         r.scope.object(); long bones = 0, cubes = 0, faces = 0;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 0) bones = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 0) cubes = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 0) faces = uint32(r.varint()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 0) bones = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 0) cubes = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 0) faces = uint32(r.varint()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new ModelStats(bones, cubes, faces);
@@ -310,8 +318,8 @@ public final class MxcSchema {
     private static Common common(ProtoReader r) throws IOException {
         r.scope.object(); List<Sound> sounds = new ArrayList<>(); long strings = 0;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) sounds.add(sound(r.message())); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 0) strings = uint32(r.varint()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, sounds, sound(r.message())); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 0) strings = uint32(r.varint()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         r.scope.collection(sounds.size());
@@ -321,15 +329,15 @@ public final class MxcSchema {
         r.scope.object(); String name = "", encoding = ""; long channels = 0, rate = 0, samples = 0;
         byte[] firstPage = new byte[0]; List<Long> ids = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) encoding = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 0) channels = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 0) rate = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 0) samples = r.varint(); else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 2) firstPage = r.bytes(); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) encoding = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 0) channels = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 0) rate = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 0) samples = r.varint(); else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 2) firstPage = r.bytes(); else r.rejectKnownWire(); }
             case 7 -> {
-                if (r.wire() == 0 || r.wire() == 2) r.repeatedVarints(r.wire(), v -> ids.add(uint32(v)));
-                else r.skipUnknown(r.wire());
+                if (r.wire() == 0 || r.wire() == 2) r.repeatedVarints(r.wire(), v -> { r.scope.collection(ids.size() + 1L); ids.add(uint32(v)); });
+                else r.rejectKnownWire();
             }
             default -> r.skipUnknown(r.wire());
         }
@@ -342,13 +350,13 @@ public final class MxcSchema {
         Settings settings = settingsEmpty(); Metadata metadata = null; ExportInfo export = null;
         Integer thumb = null, icon = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) langs.add(languageFile(r.message())); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) props = properties(r.message()); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) settings = settings(r.message()); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) metadata = metadata(r.message()); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 2) export = exportInfo(r.message()); else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 0) thumb = (int) r.varint(); else r.skipUnknown(r.wire()); }
-            case 7 -> { if (r.wire() == 0) icon = (int) r.varint(); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, langs, languageFile(r.message())); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) props = properties(r.message()); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) settings = settings(r.message()); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) metadata = metadata(r.message()); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 2) export = exportInfo(r.message()); else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 0) thumb = enum32(r.varint()); else r.rejectKnownWire(); }
+            case 7 -> { if (r.wire() == 0) icon = enum32(r.varint()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Info(langs, props, settings, metadata, export, thumb, icon);
@@ -356,8 +364,8 @@ public final class MxcSchema {
     private static LanguageFile languageFile(ProtoReader r) throws IOException {
         r.scope.object(); String locale = ""; Map<String, String> entries = new LinkedHashMap<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) locale = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); entries.put(e.key, e.stringValue()); } else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) locale = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) { StringPair e = stringPair(r.message()); if (!entries.containsKey(e.key())) r.scope.collection(entries.size() + 1L); entries.put(e.key(), e.value()); } else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new LanguageFile(locale, entries);
@@ -365,9 +373,9 @@ public final class MxcSchema {
     private static Properties properties(ProtoReader r) throws IOException {
         r.scope.object(); String modelId = "", origin = ""; boolean free = false;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) modelId = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 0) free = r.varint() != 0; else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) origin = r.string(); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) modelId = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 0) free = r.varint() != 0; else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) origin = r.string(); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Properties(modelId, free, origin);
@@ -377,14 +385,14 @@ public final class MxcSchema {
         List<ExtraAnimationClassify> classes = new ArrayList<>();
         String defaultTexture = null, preview = null; boolean noRotate = false; Image fg = null, bg = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) extra.add(stringPair(r.message())); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) buttons.add(extraButton(r.message())); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) classes.add(extraClassify(r.message())); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) defaultTexture = r.string(); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 2) preview = r.string(); else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 0) noRotate = r.varint() != 0; else r.skipUnknown(r.wire()); }
-            case 7 -> { if (r.wire() == 2) fg = image(r.message()); else r.skipUnknown(r.wire()); }
-            case 8 -> { if (r.wire() == 2) bg = image(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, extra, stringPair(r.message())); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) add(r, buttons, extraButton(r.message())); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) add(r, classes, extraClassify(r.message())); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) defaultTexture = r.string(); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 2) preview = r.string(); else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 0) noRotate = r.varint() != 0; else r.rejectKnownWire(); }
+            case 7 -> { if (r.wire() == 2) fg = image(r.message()); else r.rejectKnownWire(); }
+            case 8 -> { if (r.wire() == 2) bg = image(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Settings(extra, buttons, classes, defaultTexture, preview, noRotate, fg, bg);
@@ -392,10 +400,10 @@ public final class MxcSchema {
     private static ExtraAnimationButton extraButton(ProtoReader r) throws IOException {
         r.scope.object(); String id = "", name = "", sound = ""; List<ConfigForms> forms = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) id = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) sound = r.string(); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) forms.add(configForms(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) id = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) sound = r.string(); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) add(r, forms, configForms(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new ExtraAnimationButton(id, name, sound, forms);
@@ -404,15 +412,15 @@ public final class MxcSchema {
         r.scope.object(); String type = "", title = "", desc = ""; Program read = Program.EMPTY, write = Program.EMPTY;
         float step = 0, min = 0, max = 0; List<ConfigLabel> labels = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) type = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) title = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) desc = r.string(); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) read = program(r.message()); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 5) step = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 5) min = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 7 -> { if (r.wire() == 5) max = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 8 -> { if (r.wire() == 2) labels.add(configLabel(r.message())); else r.skipUnknown(r.wire()); }
-            case 9 -> { if (r.wire() == 2) write = program(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) type = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) title = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) desc = r.string(); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) read = program(r.message()); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 5) step = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 5) min = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 7 -> { if (r.wire() == 5) max = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 8 -> { if (r.wire() == 2) add(r, labels, configLabel(r.message())); else r.rejectKnownWire(); }
+            case 9 -> { if (r.wire() == 2) write = program(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(step, min, max);
@@ -421,8 +429,8 @@ public final class MxcSchema {
     private static ConfigLabel configLabel(ProtoReader r) throws IOException {
         r.scope.object(); String name = ""; Program action = Program.EMPTY;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) action = program(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) action = program(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new ConfigLabel(name, action);
@@ -430,8 +438,8 @@ public final class MxcSchema {
     private static ExtraAnimationClassify extraClassify(ProtoReader r) throws IOException {
         r.scope.object(); String id = ""; List<StringPair> pairs = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) id = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) pairs.add(stringPair(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) id = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) add(r, pairs, stringPair(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new ExtraAnimationClassify(id, pairs);
@@ -439,8 +447,8 @@ public final class MxcSchema {
     private static StringPair stringPair(ProtoReader r) throws IOException {
         r.scope.object(); String key = "", value = "";
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) key = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) value = r.string(); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) key = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) value = r.string(); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new StringPair(key, value);
@@ -449,11 +457,11 @@ public final class MxcSchema {
         r.scope.object(); String name = "", tips = null; License license = new License("", null);
         List<Author> authors = new ArrayList<>(); List<StringPair> links = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) tips = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) license = license(r.message()); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) authors.add(author(r.message())); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 2) links.add(stringPair(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) tips = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) license = license(r.message()); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) add(r, authors, author(r.message())); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 2) add(r, links, stringPair(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Metadata(name, tips, license, authors, links);
@@ -461,8 +469,8 @@ public final class MxcSchema {
     private static License license(ProtoReader r) throws IOException {
         r.scope.object(); String type = "", desc = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) type = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) desc = r.string(); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) type = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) desc = r.string(); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new License(type, desc);
@@ -471,11 +479,11 @@ public final class MxcSchema {
         r.scope.object(); String name = "", role = "", comment = null; List<StringPair> contacts = new ArrayList<>();
         Image avatar = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) role = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) contacts.add(stringPair(r.message())); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) comment = r.string(); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 2) avatar = image(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) role = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) add(r, contacts, stringPair(r.message())); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) comment = r.string(); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 2) avatar = image(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Author(name, role, contacts, comment, avatar);
@@ -483,8 +491,8 @@ public final class MxcSchema {
     private static ExportInfo exportInfo(ProtoReader r) throws IOException {
         r.scope.object(); long timestamp = 0; String extra = "";
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 0) timestamp = r.varint(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) extra = r.string(); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 0) timestamp = r.varint(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) extra = r.string(); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new ExportInfo(timestamp, extra);
@@ -494,9 +502,9 @@ public final class MxcSchema {
     private static Program program(ProtoReader r) throws IOException {
         r.scope.object(); long format = 0; byte[] bytecode = null; String source = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 0) format = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) { bytecode = r.bytes(); source = null; } else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) { source = r.string(); bytecode = null; } else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 0) format = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) { bytecode = r.bytes(); source = null; } else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) { source = r.string(); bytecode = null; } else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Program(format, bytecode, source);
@@ -506,9 +514,9 @@ public final class MxcSchema {
         Map<String, AnimationFile> animations = new LinkedHashMap<>();
         Map<String, AnimationControllerFile> controllers = new LinkedHashMap<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); geos.put(e.key, geoModel(e.value)); } else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); animations.put(e.key, animationFile(e.value)); } else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); controllers.put(e.key, controllerFile(e.value)); } else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); if (!geos.containsKey(e.key())) r.scope.collection(geos.size() + 1L); geos.put(e.key, geoModel(e.value)); } else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); if (!animations.containsKey(e.key())) r.scope.collection(animations.size() + 1L); animations.put(e.key, animationFile(e.value)); } else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) { MapEntry e = mapEntry(r.message()); if (!controllers.containsKey(e.key())) r.scope.collection(controllers.size() + 1L); controllers.put(e.key, controllerFile(e.value)); } else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new ModelData(geos, animations, controllers);
@@ -517,9 +525,9 @@ public final class MxcSchema {
         r.scope.object(); List<Bone> bones = new ArrayList<>();
         GeoProperties properties = new GeoProperties(0, 0); Cubes cubes = new Cubes(List.of());
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) bones.add(bone(r.message())); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) properties = geoProperties(r.message()); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) cubes = cubes(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, bones, bone(r.message())); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) properties = geoProperties(r.message()); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) cubes = cubes(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new GeoModel(bones, properties, cubes);
@@ -527,8 +535,8 @@ public final class MxcSchema {
     private static GeoProperties geoProperties(ProtoReader r) throws IOException {
         r.scope.object(); float height = 0, width = 0;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 5) height = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 5) width = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 5) height = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 5) width = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(height, width);
@@ -538,12 +546,12 @@ public final class MxcSchema {
         r.scope.object(); String name = "", parent = null; FloatArray pivot = new FloatArray(), rotate = new FloatArray();
         Boolean debug = null; Long cubeCount = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) parent = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), pivot::add); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), rotate::add); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 0) debug = r.varint() != 0; else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 0) cubeCount = uint32(r.varint()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) parent = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), v -> { r.scope.collection(pivot.size() + 1L); pivot.add(v); }); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), v -> { r.scope.collection(rotate.size() + 1L); rotate.add(v); }); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 0) debug = r.varint() != 0; else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 0) cubeCount = uint32(r.varint()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(pivot.array()); finite(rotate.array());
@@ -552,7 +560,7 @@ public final class MxcSchema {
     private static Cubes cubes(ProtoReader r) throws IOException {
         r.scope.object(); List<CubeLegacy> cubes = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) cubes.add(cubeLegacy(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, cubes, cubeLegacy(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Cubes(cubes);
@@ -561,12 +569,12 @@ public final class MxcSchema {
         r.scope.object(); long faceCount = 0; FloatArray pos = new FloatArray(), uv = new FloatArray(), normal = new FloatArray();
         LongArray posIndex = new LongArray(), uvIndex = new LongArray();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 0) faceCount = uint32(r.varint()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), pos::add); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2 || r.wire() == 0) r.repeatedVarints(r.wire(), v -> posIndex.add(uint32(v))); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), uv::add); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 2 || r.wire() == 0) r.repeatedVarints(r.wire(), v -> uvIndex.add(uint32(v))); else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), normal::add); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 0) faceCount = uint32(r.varint()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), v -> { r.scope.collection(pos.size() + 1L); pos.add(v); }); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2 || r.wire() == 0) r.repeatedVarints(r.wire(), v -> { r.scope.collection(posIndex.size() + 1L); posIndex.add(uint32(v)); }); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), v -> { r.scope.collection(uv.size() + 1L); uv.add(v); }); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 2 || r.wire() == 0) r.repeatedVarints(r.wire(), v -> { r.scope.collection(uvIndex.size() + 1L); uvIndex.add(uint32(v)); }); else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 2 || r.wire() == 5) r.repeatedFloats(r.wire(), v -> { r.scope.collection(normal.size() + 1L); normal.add(v); }); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(pos.array()); finite(uv.array()); finite(normal.array());
@@ -585,7 +593,7 @@ public final class MxcSchema {
     private static AnimationFile animationFile(ProtoReader r) throws IOException {
         r.scope.object(); List<Animation> animations = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) animations.add(animation(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, animations, animation(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new AnimationFile(animations);
@@ -595,13 +603,13 @@ public final class MxcSchema {
         List<BoneAnimation> bones = new ArrayList<>(); List<InstructionKeyFrame> instructions = new ArrayList<>();
         List<EventKeyFrame> sounds = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 5) length = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 0) loop = (int) r.varint(); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) blend = expressionValue(r.message()); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 2) bones.add(boneAnimation(r.message())); else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 2) instructions.add(instructionKeyFrame(r.message())); else r.skipUnknown(r.wire()); }
-            case 7 -> { if (r.wire() == 2) sounds.add(eventKeyFrame(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 5) length = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 0) loop = enum32(r.varint()); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) blend = expressionValue(r.message()); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 2) add(r, bones, boneAnimation(r.message())); else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 2) add(r, instructions, instructionKeyFrame(r.message())); else r.rejectKnownWire(); }
+            case 7 -> { if (r.wire() == 2) add(r, sounds, eventKeyFrame(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(length);
@@ -611,8 +619,8 @@ public final class MxcSchema {
     private static ExpressionValue expressionValue(ProtoReader r) throws IOException {
         r.scope.object(); Float num = null; Program program = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 5) { num = Float.intBitsToFloat(r.fixed32()); program = null; } else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) { program = program(r.message()); num = null; } else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 5) { num = Float.intBitsToFloat(r.fixed32()); program = null; } else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) { program = program(r.message()); num = null; } else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         if (num == null && program == null) num = 0f;
@@ -622,10 +630,10 @@ public final class MxcSchema {
     private static BoneKeyFrame boneKeyFrame(ProtoReader r) throws IOException {
         r.scope.object(); float tick = 0; int easing = 0; List<ExpressionValue> pre = new ArrayList<>(), post = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 5) tick = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 0) easing = (int) r.varint(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) pre.add(expressionValue(r.message())); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) post.add(expressionValue(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 5) tick = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 0) easing = enum32(r.varint()); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) add(r, pre, expressionValue(r.message())); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) add(r, post, expressionValue(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(tick);
@@ -634,10 +642,10 @@ public final class MxcSchema {
     private static BoneAnimation boneAnimation(ProtoReader r) throws IOException {
         r.scope.object(); String bone = ""; List<BoneKeyFrame> rotation = new ArrayList<>(), position = new ArrayList<>(), scale = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) bone = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) rotation.add(boneKeyFrame(r.message())); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) position.add(boneKeyFrame(r.message())); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) scale.add(boneKeyFrame(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) bone = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) add(r, rotation, boneKeyFrame(r.message())); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) add(r, position, boneKeyFrame(r.message())); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) add(r, scale, boneKeyFrame(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new BoneAnimation(bone, rotation, position, scale);
@@ -645,8 +653,8 @@ public final class MxcSchema {
     private static EventKeyFrame eventKeyFrame(ProtoReader r) throws IOException {
         r.scope.object(); String data = ""; float tick = 0;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) data = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 5) tick = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) data = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 5) tick = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(tick);
@@ -655,8 +663,8 @@ public final class MxcSchema {
     private static InstructionKeyFrame instructionKeyFrame(ProtoReader r) throws IOException {
         r.scope.object(); List<Program> programs = new ArrayList<>(); float tick = 0;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) programs.add(program(r.message())); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 5) tick = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, programs, program(r.message())); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 5) tick = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(tick);
@@ -667,7 +675,7 @@ public final class MxcSchema {
     private static AnimationControllerFile controllerFile(ProtoReader r) throws IOException {
         r.scope.object(); List<AnimationController> controllers = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) controllers.add(animationController(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, controllers, animationController(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new AnimationControllerFile(controllers);
@@ -675,9 +683,9 @@ public final class MxcSchema {
     private static AnimationController animationController(ProtoReader r) throws IOException {
         r.scope.object(); String name = "", defaultState = null; List<State> states = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) defaultState = r.string(); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) states.add(state(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) defaultState = r.string(); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) add(r, states, state(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new AnimationController(name, defaultState, states);
@@ -687,14 +695,14 @@ public final class MxcSchema {
         List<Transition> transitions = new ArrayList<>(); List<Program> entry = new ArrayList<>(), exit = new ArrayList<>();
         BlendTransition blend = null; List<String> sounds = new ArrayList<>(); Boolean shortest = null;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) animations.add(animationReference(r.message())); else r.skipUnknown(r.wire()); }
-            case 3 -> { if (r.wire() == 2) transitions.add(transition(r.message())); else r.skipUnknown(r.wire()); }
-            case 4 -> { if (r.wire() == 2) entry.add(program(r.message())); else r.skipUnknown(r.wire()); }
-            case 5 -> { if (r.wire() == 2) exit.add(program(r.message())); else r.skipUnknown(r.wire()); }
-            case 6 -> { if (r.wire() == 2) blend = blendTransition(r.message()); else r.skipUnknown(r.wire()); }
-            case 7 -> { if (r.wire() == 0) shortest = r.varint() != 0; else r.skipUnknown(r.wire()); }
-            case 8 -> { if (r.wire() == 2) { r.scope.item(); sounds.add(r.string()); } else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) add(r, animations, animationReference(r.message())); else r.rejectKnownWire(); }
+            case 3 -> { if (r.wire() == 2) add(r, transitions, transition(r.message())); else r.rejectKnownWire(); }
+            case 4 -> { if (r.wire() == 2) add(r, entry, program(r.message())); else r.rejectKnownWire(); }
+            case 5 -> { if (r.wire() == 2) add(r, exit, program(r.message())); else r.rejectKnownWire(); }
+            case 6 -> { if (r.wire() == 2) blend = blendTransition(r.message()); else r.rejectKnownWire(); }
+            case 7 -> { if (r.wire() == 0) shortest = r.varint() != 0; else r.rejectKnownWire(); }
+            case 8 -> { if (r.wire() == 2) { r.scope.item(); add(r, sounds, r.string()); } else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new State(name, animations, transitions, entry, exit, blend, sounds, shortest);
@@ -702,8 +710,8 @@ public final class MxcSchema {
     private static Transition transition(ProtoReader r) throws IOException {
         r.scope.object(); String dst = ""; Program condition = Program.EMPTY;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) dst = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) condition = program(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) dst = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) condition = program(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new Transition(dst, condition);
@@ -711,8 +719,8 @@ public final class MxcSchema {
     private static AnimationReference animationReference(ProtoReader r) throws IOException {
         r.scope.object(); String name = ""; Program condition = Program.EMPTY;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) condition = program(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) condition = program(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new AnimationReference(name, condition);
@@ -720,8 +728,8 @@ public final class MxcSchema {
     private static BlendTransition blendTransition(ProtoReader r) throws IOException {
         r.scope.object(); Float linear = null; List<BlendPoint> points = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 5) linear = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) points.add(blendPoint(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 5) linear = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) add(r, points, blendPoint(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         if (linear != null) finite(linear);
@@ -730,8 +738,8 @@ public final class MxcSchema {
     private static BlendPoint blendPoint(ProtoReader r) throws IOException {
         r.scope.object(); float key = 0, value = 0;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 5) key = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 5) value = Float.intBitsToFloat(r.fixed32()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 5) key = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 5) value = Float.intBitsToFloat(r.fixed32()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         finite(key, value);
@@ -740,7 +748,7 @@ public final class MxcSchema {
     private static StringData stringData(ProtoReader r) throws IOException {
         r.scope.object(); List<UserFunction> functions = new ArrayList<>();
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) functions.add(userFunction(r.message())); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) add(r, functions, userFunction(r.message())); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new StringData(functions);
@@ -748,32 +756,27 @@ public final class MxcSchema {
     private static UserFunction userFunction(ProtoReader r) throws IOException {
         r.scope.object(); String name = ""; Program body = Program.EMPTY;
         while (r.next()) switch (r.field()) {
-            case 1 -> { if (r.wire() == 2) name = r.string(); else r.skipUnknown(r.wire()); }
-            case 2 -> { if (r.wire() == 2) body = program(r.message()); else r.skipUnknown(r.wire()); }
+            case 1 -> { if (r.wire() == 2) name = r.string(); else r.rejectKnownWire(); }
+            case 2 -> { if (r.wire() == 2) body = program(r.message()); else r.rejectKnownWire(); }
             default -> r.skipUnknown(r.wire());
         }
         return new UserFunction(name, body);
     }
 
-    private record MapEntry(String key, ProtoReader value) {
-        String stringValue() throws IOException {
-            if (value == null) return "";
-            String result = "";
-            while (value.next()) switch (value.field()) {
-                case 1 -> { if (value.wire() == 2) result = value.string(); else value.skipUnknown(value.wire()); }
-                default -> value.skipUnknown(value.wire());
-            }
-            return result;
-        }
-    }
+    private record MapEntry(String key, ProtoReader value) {}
     private static MapEntry mapEntry(ProtoReader entry) throws IOException {
         entry.scope.object(); String key = ""; ProtoReader value = null;
         while (entry.next()) switch (entry.field()) {
-            case 1 -> { if (entry.wire() == 2) key = entry.string(); else entry.skipUnknown(entry.wire()); }
-            case 2 -> { if (entry.wire() == 2) value = entry.message(); else entry.skipUnknown(entry.wire()); }
+            case 1 -> { if (entry.wire() == 2) key = entry.string(); else entry.rejectKnownWire(); }
+            case 2 -> { if (entry.wire() == 2) value = entry.message(); else entry.rejectKnownWire(); }
             default -> entry.skipUnknown(entry.wire());
         }
+        if (value == null) throw new MxcFormatException(MxcFormatException.Reason.MALFORMED, "Missing map message value");
         return new MapEntry(key, value);
+    }
+    private static <T> void add(ProtoReader reader, List<T> list, T value) throws IOException {
+        reader.scope.collection(list.size() + 1L);
+        list.add(value);
     }
     private static long uint32(long value) throws IOException {
         if ((value & ~0xFFFFFFFFL) != 0) throw new MxcFormatException(MxcFormatException.Reason.MALFORMED,
