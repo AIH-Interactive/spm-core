@@ -25,16 +25,24 @@ public final class YsmImportResult implements AutoCloseable {
     public record Variant(String sourceType, String sourceKey, Optional<ModelDocument> document, String limitation) { }
     private List<Variant> variants;
     private Map<ResourceKey,byte[]> resources;
+    private YsmAssetBundle assets;
     private final List<ResourceBudget.Reservation> reservations;
     YsmImportResult(List<Variant> variants,Map<ResourceKey,byte[]> resources,
                     List<ResourceBudget.Reservation> reservations) {
+        this(variants,resources,new YsmAssetBundle(Map.of(),Map.of(),Map.of(),new YsmAssetBundle.Languages(Map.of(),Map.of()),Map.of(),Map.of()),reservations);
+    }
+    YsmImportResult(List<Variant> variants,Map<ResourceKey,byte[]> resources,YsmAssetBundle assets,
+                    List<ResourceBudget.Reservation> reservations) {
         this.variants=List.copyOf(variants);
         this.resources=Collections.unmodifiableMap(new LinkedHashMap<>(resources));
+        this.assets=Objects.requireNonNull(assets);
         this.reservations=new ArrayList<>(reservations);
     }
     private void requireOpen(){if(variants==null)throw new IllegalStateException("YSM import is closed");}
     public synchronized List<Variant> variants() { requireOpen();return variants; }
     public synchronized Set<ResourceKey> resources() { requireOpen();return Set.copyOf(resources.keySet()); }
+    /** Typed sound, language, avatar and card media; payloads remain readable until this owner closes. */
+    public synchronized YsmAssetBundle assets() { requireOpen();return assets; }
     public synchronized byte[] read(ResourceKey key) throws IOException {
         requireOpen();byte[] bytes=resources.get(key);if(bytes==null)throw new IOException("Unknown YSM resource");return bytes.clone();
     }
@@ -44,7 +52,7 @@ public final class YsmImportResult implements AutoCloseable {
         return new ByteArrayInputStream(bytes);
     }
     @Override public synchronized void close() {
-        if(variants==null)return;variants=null;resources=Map.of();
+        if(variants==null)return;variants=null;assets=null;resources=Map.of();
         reservations.forEach(ResourceBudget.Reservation::close);reservations.clear();
     }
 }

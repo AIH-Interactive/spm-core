@@ -249,16 +249,15 @@ final class HistoricalSceneProjection {
             var timeline=new LinkedHashMap<String,JsonValue>();for(var entry:instructions.entrySet())timeline.put(entry.getKey(),array(entry.getValue()));
             result.put("timeline",object(timeline));
         }
-        var sounds=new LinkedHashMap<String,JsonValue>();HistoricalValue soundValue=source.fields().get("sounds");
+        var sounds=new ArrayList<JsonValue>();HistoricalValue soundValue=source.fields().get("sounds");
         if(soundValue!=null)for(HistoricalValue value:sequence(soundValue)) {
             token.check();Struct event=struct(value);String time=timestamp(event.field("tick"),path+"/sound");
-            // The original v3 dumper writes one sound per timestamp into a JSON object, so a later
-            // sound at the same tick replaces the earlier one. Keeping the last one reproduces that
-            // exactly; retaining an array here made the executable decoder reject the whole clip.
-            if(sounds.put(time,text(string(event.field("data"))))!=null)
-                limitation(path+"/sound_effects/"+time+": simultaneous sounds collapsed to the last authored one, matching the v3 dumper");
+            var fields=new LinkedHashMap<String,JsonValue>();
+            fields.put("tick",decimal(floating(event.field("tick")).value()/20.0));
+            fields.put("data",text(string(event.field("data"))));
+            sounds.add(object(fields));
         }
-        if(!sounds.isEmpty()) result.put("sound_effects",object(sounds));
+        if(!sounds.isEmpty()) result.put("sound_effects",array(sounds));
         return object(result);
     }
     /**
