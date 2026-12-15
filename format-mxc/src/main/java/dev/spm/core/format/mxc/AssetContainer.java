@@ -98,7 +98,9 @@ public final class AssetContainer implements ChunkDataSource, AutoCloseable {
             ResourceBudget.Reservation credit = budget.reserve(decodedSize);
             byte[] logical;
             try {
-                logical = ZstdChunkDecoder.decode(storedView, chunk.offset(), chunk.size(), decodedSize, maximum, token);
+                if (chunk.decodeSizeUnsigned() > maximum) throw new MxcFormatException(
+                        MxcFormatException.Reason.LIMIT, "Decoded size exceeds expansion limit: " + type);
+                logical = ZstdChunkDecoder.decode(storedView, chunk.offset(), chunk.size(), chunk.decodeSizeUnsigned(), maximum, token);
             } catch (IOException | RuntimeException failure) {
                 credit.close();
                 throw failure;
@@ -106,7 +108,8 @@ public final class AssetContainer implements ChunkDataSource, AutoCloseable {
             return verified(type, chunk, logical, credit);
         }
         if (!chunk.encoding().isEmpty()) {
-            // Schema-defined media encodings preserve their bytes; decodeSize may hold packed size metadata.
+            if (chunk.decodeSize() != 0) throw new MxcFormatException(MxcFormatException.Reason.MALFORMED,
+                    "Non-empty decoding for stored encoding: " + chunk.encoding());
             if (chunk.size() > policy.maxExpandedBytes()) {
                 throw new MxcFormatException(MxcFormatException.Reason.LIMIT, "Chunk exceeds expansion limit: " + type);
             }

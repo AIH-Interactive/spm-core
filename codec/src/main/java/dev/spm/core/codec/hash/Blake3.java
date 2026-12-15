@@ -1,7 +1,6 @@
 package dev.spm.core.codec.hash;
 
 import java.util.Objects;
-import java.util.Arrays;
 
 /**
  * Pure-Java BLAKE3 in the default, unkeyed 256-bit hash mode.
@@ -51,104 +50,66 @@ public final class Blake3 {
         return new String(text);
     }
 
-    /** Stream arbitrary-size input using a stack of complete subtree chaining values; constant heap. */
-    public static Hasher newHasher() { return new Hasher(); }
-
-    public static final class Hasher {
-        private final long[][] stack = new long[54][8];
-        private final int[] state = IV.clone();
-        private final int[] block = new int[16];
-        private byte[] pending = new byte[128];
-        private long chunks, position;
-        private int stackDepth, blockLength, pendingBlockLength = 128, flags = CHUNK_START;
-
-        private Hasher() {}
-
-        public Hasher update(byte[] input) { return update(input, 0, input.length); }
-
-        public Hasher update(byte[] input, int offset, int length) {
-            Objects.checkFromIndexSize(offset, length, input.length);
-            if (length == 0) return this;
-            int cursor = 0;
-            while (cursor < length) {
-                int take = (int) Math.min(length - cursor, (position < 64 ? 64 : 128) - position);
-                System.arraycopy(input, offset + cursor, pending, blockLength, take);
-                cursor += take; blockLength += take; position += take;
-                if (blockLength == pendingBlockLength) {
-                    for (int j = 0; j < 16; j++) {
-                        int at = j * 4;
-                        block[j] = (pending[at] & 255) | (pending[at + 1] & 255) << 8
-                                | (pending[at + 2] & 255) << 16 | (pending[at + 3] & 255) << 24;
-                    }
-                    boolean chunkEnd = blockLength == 1024;
-                    flags |= chunkEnd ? CHUNK_END : 0;
-                    int[] cv = compress(state, block, chunks, pendingBlockLength, flags);
-                    Arrays.fill(state, 0); Arrays.fill(pending, (byte) 0); Arrays.fill(block, 0);
-                    if (chunkEnd) {
-                        add(cv);
-                        System.arraycopy(IV, 0, state, 0, 8);
-                        position = 0; blockLength = 0; flags = CHUNK_START;
-                    } else {
-                        System.arraycopy(cv, 0, state, 0, 8);
-                        blockLength = 0; pendingBlockLength = pending.length; position = 64; flags = 0;
-                    }
-                }
-            }
-            return this;
-        }
-
-        private void add(int[] cv) {
-            chunks -= 1;
-            long total = chunks;
-            for (int i = 0; i < 8; i++) stack[stackDepth][i] = cv[i] & 0xFFFFFFFFL;
-            stackDepth++;
-            while ((total & 1) == 0) {
-                int[] parent = parent(stack[stackDepth - 2], stack[stackDepth - 1]);
-                stackDepth--;
-                for (int i = 0; i < 8; i++) stack[stackDepth - 1][i] = parent[i] & 0xFFFFFFFFL;
-                total >>>= 1;
-            }
-            chunks++;
-        }
-
-        private static int[] parent(long[] left, long[] right) {
-            int[] block = new int[16];
-            for (int i = 0; i < 8; i++) { block[i] = (int) left[i]; block[i + 8] = (int) right[i]; }
-            return compress(IV, block, 0, BLOCK_LEN, PARENT);
-        }
-
-        public byte[] digest() {
-            int[] words = block.clone();
-            for (int i = 0; i < blockLength; i++) {
-                words[(i >>> 2) & 15] |= (pending[i] & 255) << ((i & 3) << 3);
-            }
-            int[] cv = state, root;
-            long counter = chunks;
-            int lastFlags = flags | CHUNK_END, lastLength = blockLength;
-            if (stackDepth > 0 && blockLength == 0) {
-                // Completed power-of-two chunk count: merge pending left subtrees with the new empty chunk.
-                cv = Arrays.copyOf(IV, 8); words = new int[16]; counter = 0;
-                lastLength = 0;
-                lastFlags = CHUNK_START | CHUNK_END;
-                root = compress(cv, words, 0, 0, lastFlags | ROOT);
-                for (int i = 0; i < 8; i++) cv[i] = root[i];
-                for (int depth = stackDepth - 1; depth >= 0; depth--) {
-                    int[] parentBlock = new int[16];
-                    for (int i = 0; i < 8; i++) {
-                        parentBlock[i] = (int) stack[depth][i]; parentBlock[i + 8] = cv[i];
-                    }
-                    root = compress(IV, parentBlock, 0, BLOCK_LEN, PARENT | ROOT);
-                    for (int i = 0; i < 8; i++) cv[i] = root[i];
-                }
-                return wordsToBytes(root, 0, HASH_SIZE);
-            }
-            root = compress(cv, words, counter, lastLength, lastFlags | ROOT);
-            return wordsToBytes(root, 0, HASH_SIZE);
-        }
+    private static byte[] rootOutput(byte[] input, int offset, int length) {
+        if (length <= CHUNK_LEN) return chunkOutput(input, offset, length, 0, true);
+        int chunks = (length + CHUNK_LEN - 1) >>> 10;
+        int leftChunks = Integer.highestOneBit(chunks - 1);
+        int leftLength = leftChunks << 10;
+        int[] left = subtreeCv(input, offset, leftLength, 0);
+        int[] right = subtreeCv(input, offset + leftLength, length - leftLength, leftChunks);
+        int[] parentBlock = new int[16];
+        System.arraycopy(left, 0, parentBlock, 0, 8);
+        System.arraycopy(right, 0, parentBlock, 8, 8);
+        int[] words = compress(IV, parentBlock, 0, 64, PARENT | ROOT);
+        return wordsToBytes(words, 0, HASH_SIZE);
     }
 
-    private static byte[] rootOutput(byte[] input, int offset, int length) {
-        return newHasher().update(input, offset, length).digest();
+    /** Chaining value of a complete non-root subtree. */
+    private static int[] subtreeCv(byte[] input, int offset, int length, long chunkCounter) {
+        if (length <= CHUNK_LEN) return chunkCv(input, offset, length, chunkCounter);
+        int chunks = (length + CHUNK_LEN - 1) >>> 10;
+        int leftChunks = Integer.highestOneBit(chunks - 1);
+        int leftLength = leftChunks << 10;
+        int[] left = subtreeCv(input, offset, leftLength, chunkCounter);
+        int[] right = subtreeCv(input, offset + leftLength, length - leftLength, chunkCounter + leftChunks);
+        return parentCv(left, right);
+    }
+
+    private static int[] parentCv(int[] left, int[] right) {
+        int[] parentBlock = new int[16];
+        System.arraycopy(left, 0, parentBlock, 0, 8);
+        System.arraycopy(right, 0, parentBlock, 8, 8);
+        return java.util.Arrays.copyOf(compress(IV, parentBlock, 0, 64, PARENT), 8);
+    }
+
+    private static int[] chunkCv(byte[] input, int offset, int length, long chunkCounter) {
+        int[] cv = IV.clone();
+        int blocks = Math.max(1, (length + BLOCK_LEN - 1) / BLOCK_LEN);
+        for (int block = 0; block < blocks; block++) {
+            int start = block * BLOCK_LEN;
+            int blockLength = Math.min(BLOCK_LEN, length - start);
+            int flags = block == 0 ? CHUNK_START : 0;
+            if (block == blocks - 1) flags |= CHUNK_END;
+            cv = java.util.Arrays.copyOf(compressWords(cv, words(input, offset + start, blockLength),
+                    chunkCounter, blockLength, flags), 8);
+        }
+        return cv;
+    }
+
+    private static byte[] chunkOutput(byte[] input, int offset, int length, long chunkCounter, boolean root) {
+        int[] cv = IV.clone();
+        int blocks = Math.max(1, (length + BLOCK_LEN - 1) / BLOCK_LEN);
+        for (int block = 0; block < blocks; block++) {
+            int start = block * BLOCK_LEN;
+            int blockLength = Math.min(BLOCK_LEN, length - start);
+            int flags = block == 0 ? CHUNK_START : 0;
+            if (block == blocks - 1) flags |= CHUNK_END;
+            if (root && block == blocks - 1) flags |= ROOT;
+            int[] words = words(input, offset + start, blockLength);
+            if (block == blocks - 1) return wordsToBytes(compress(cv, words, chunkCounter, blockLength, flags), 0, HASH_SIZE);
+            cv = java.util.Arrays.copyOf(compress(cv, words, chunkCounter, blockLength, flags), 8);
+        }
+        throw new IllegalStateException("BLAKE3 chunk has no final block");
     }
 
     private static int[] words(byte[] input, int offset, int length) {
@@ -181,16 +142,10 @@ public final class Blake3 {
             }
         }
         for (int i = 0; i < 8; i++) {
-            state[i] = state[i] ^ state[i + 8];
-            state[i + 8] = state[i + 8] ^ cv[i];
+            state[i] ^= state[i + 8];
+            state[i + 8] ^= cv[i];
         }
         return state;
-    }
-
-    private static int[] compress(long[] cv, int[] m, long counter, int blockLength, int flags) {
-        int[] c = new int[8];
-        for (int i = 0; i < 8; i++) c[i] = (int) cv[i];
-        return compress(c, m, counter, blockLength, flags);
     }
 
     private static void mix(int[] s, int[] m) {

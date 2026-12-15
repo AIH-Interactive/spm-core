@@ -79,7 +79,7 @@ public final class AssetContainerReader {
         long tableOffset = tlvOffset + propertySize;
         long dataOffset = tableOffset + tableSize;
         if (tableOffset > source.length || dataOffset > source.length) throw malformed("Metadata region overflows input");
-        if (dataOffset > AssetContainerConstant.MAX_FILE_SIZE) throw malformed("Container descriptor exceeds 128 MiB");
+        if (dataOffset > source.length) throw malformed("Container descriptor exceeds input");
         int cursor = (int) tlvOffset;
         int tableEnd = (int) tableOffset;
         Map<Integer, String> properties = new LinkedHashMap<>();
@@ -120,10 +120,14 @@ public final class AssetContainerReader {
             long padding = (alignment - current % alignment) % alignment;
             long offset = current + padding;
             if (offset > Integer.MAX_VALUE) throw malformed("Chunk offset overflow");
+            if (flags != 0) throw malformed("Non-zero chunk flags: " + type.value);
             if (index == 0) {
                 if (!AssetContainerConstant.VERIFICATION_CHUNK_TYPE.equals(type.value)) throw malformed("Verification is not first");
                 for (byte value : hash) if (value != 0) throw malformed("Verification descriptor hash must be zero");
             } else if (index == 1) {
+                if (!type.value.equals("manifest") || !encoding.value.isEmpty() || size == 0) {
+                    throw malformed("Manifest must be the non-empty direct chunk immediately after verification");
+                }
                 firstOrdinary = type.value;
             }
             ChunkInfo info = new ChunkInfo(type.value, encoding.value, (int) offset, size, decodeSize, flags,
@@ -163,7 +167,7 @@ public final class AssetContainerReader {
         byte[] actual = Blake3.hash(source, 0, tableLimit);
         if (!MessageDigest.isEqual(expected, actual)) throw malformed("Container BLAKE3 verification failed");
         int preambleSize = verification.offset() + verification.size();
-        return new Parsed(expected, summary, version, schema, properties, chunks, ordered, firstOrdinary,
+        return new Parsed(actual, summary, version, schema, properties, chunks, ordered, firstOrdinary,
                 globalAlignmentShift, preambleSize);
     }
 

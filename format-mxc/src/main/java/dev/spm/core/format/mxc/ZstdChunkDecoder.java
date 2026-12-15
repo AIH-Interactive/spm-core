@@ -15,26 +15,24 @@ final class ZstdChunkDecoder {
 
     private ZstdChunkDecoder() {}
 
-    static byte[] decode(byte[] stored, int offset, int length, int expectedSize, long maxBytes,
+    static byte[] decode(byte[] stored, int offset, int length, long expectedSize, long maxBytes,
                          CancellationToken token) throws IOException {
         if (expectedSize < 0 || expectedSize > maxBytes) throw new MxcFormatException(
                 MxcFormatException.Reason.LIMIT, "zstd logical size exceeds decode limit");
         List<int[]> frames = frames(stored, offset, length, maxBytes, token);
         if (frames.isEmpty()) throw malformed("zstd chunk has no standard frame");
-        ByteArrayOutputStream output = new ByteArrayOutputStream(Math.min(expectedSize, 1 << 20));
+        ByteArrayOutputStream output = new ByteArrayOutputStream((int) Math.min(expectedSize, 1 << 20));
         byte[] buffer = new byte[8192];
         for (int[] frame : frames) {
             token.check();
-            int remaining = (int) Math.min(Integer.MAX_VALUE, maxBytes - output.size());
             try (var zstd = new ZstdInputStream(new ByteArrayInputStream(stored, frame[0], frame[1]))) {
                 while (true) {
                     token.check();
                     int count = zstd.read(buffer);
                     if (count < 0) break;
-                    if (count > remaining) throw new MxcFormatException(
+                    if (output.size() + (long) count > expectedSize) throw new MxcFormatException(
                             MxcFormatException.Reason.LIMIT, "zstd logical content exceeds decode limit");
                     output.write(buffer, 0, count);
-                    remaining -= count;
                 }
             } catch (MxcFormatException failure) {
                 throw failure;
@@ -88,8 +86,8 @@ final class ZstdChunkDecoder {
             if (cursor > end - dictionaryBytes) throw malformed("Truncated zstd dictionary id");
             long dictionaryId = 0;
             for (int i = 0; i < dictionaryBytes; i++) dictionaryId |= (bytes[cursor++] & 255L) << (i * 8);
-            if (dictionaryId != 0) throw malformed("zstd external dictionaries are not accepted");
-            int fcsBytes = fcsFlag == 0 ? (singleSegment ? 1 : 0) : 1 << fcsFlag;
+            if (dictionaryFlag != 0) throw malformed("zstd external dictionaries are not accepted");
+            int fcsBytes = fcsFlag == 0 ? (singleSegment ? 1 : 0) : 1 << (fcsFlag + 1);
             if (cursor > end - fcsBytes) throw malformed("Truncated zstd content size");
             long declared = 0;
             for (int i = 0; i < fcsBytes; i++) declared |= (bytes[cursor++] & 255L) << (i * 8);
