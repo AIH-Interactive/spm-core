@@ -637,7 +637,10 @@ public final class MolangContext {
             MolangValue result=MolangValue.missing();
             if(effectsAllowed && pending.size()>=4096) throw new MolangException(MolangException.Reason.CAPACITY,"Effect queue capacity exceeded");
             if(effectsAllowed && (SOUND_RESULTS.contains(name) || name.equals("ysm.particle") || name.equals("ysm.abs_particle")))
-                result=bindings.call(name,arguments,pending.stream().filter(call->call.scope().equals(controllerScope)).count(),controllerScope);
+                // Effect calls are queued below; the sampled value is keyed only by name + arguments
+                // (+ controller scope) and occurrence is deliberately unspecified. Counting pending
+                // calls here was both O(n^2) and produced a fresh cache miss for every particle/sound.
+                result=bindings.call(name,arguments,-1,controllerScope);
             if(effectsAllowed) {
                 budget.step();
                 if(pending.size()>=4096) throw new MolangException(MolangException.Reason.CAPACITY,"Effect queue capacity exceeded");
