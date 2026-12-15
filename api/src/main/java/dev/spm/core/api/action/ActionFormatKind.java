@@ -31,7 +31,7 @@ public enum ActionFormatKind {
             return Optional.empty();
         }
         return switch (kind) {
-            case YSM_MANIFEST, YSM_LEGACY_ARCHIVE, YSM_COMPILED_WIRE -> Optional.of(YSM);
+            case YSM_MANIFEST, YSM_LEGACY_ARCHIVE, YSM_COMPILED_WIRE, YSM_V3_CONTAINER -> Optional.of(YSM);
             case BBMODEL_PROJECT, BBMODEL_PACK, BEDROCK_PACK -> Optional.of(BBMODEL);
             case FIGURA_AVATAR, FIGURA_NBT -> Optional.of(FIGURA);
             case GLTF_GLB, V3D_PACKAGE, UNKNOWN -> Optional.empty();
@@ -49,7 +49,7 @@ public enum ActionFormatKind {
             return Optional.empty();
         }
         return switch (hint) {
-            case YSM, YSM_PAYLOAD -> Optional.of(YSM);
+            case YSM, YSM_PAYLOAD, YSM_V3 -> Optional.of(YSM);
             case BEDROCK, BBMODEL -> Optional.of(BBMODEL);
             case FIGURA -> Optional.of(FIGURA);
             case AUTO, V3D, GLTF, GLB -> Optional.empty();

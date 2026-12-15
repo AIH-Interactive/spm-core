@@ -30,5 +30,7 @@ public enum ModelSourceKind {
     /** A verified V3D package root ({@code v3d.json}). */
     V3D_PACKAGE,
     /** Nothing recognised; the importer must still be asked (a Host may know better). */
-    UNKNOWN
+    UNKNOWN,
+    /** A verified YSM 3.0 {@code .mxc} asset container. */
+    YSM_V3_CONTAINER
 }
