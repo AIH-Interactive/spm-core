@@ -21,6 +21,10 @@ from audit_core import audit
 from ci_core import NATIVE_TARGETS, candidate_inputs, validate_checkout
 
 GROUP = 'dev.spm.core'
+LIBRARY_NAMES = {target: spec[2] for target, spec in NATIVE_TARGETS.items()}
+LIBRARY_NAMES.update(dict.fromkeys(('aarch64-linux-android', 'armv7-linux-androideabi',
+                                    'loongarch64-unknown-linux-gnu', 'riscv64gc-unknown-linux-gnu'),
+                                   'libspm_core_native.so'))
 SOURCE = 'https://github.com/AIH-Interactive/spm-core'
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -253,11 +257,11 @@ def package(root: Path, repository: Path, output: Path, revision: str, natives: 
     native_inventory = []
     for entry in natives:
         target, separator, filename = entry.partition('=')
-        if not separator or target not in NATIVE_TARGETS:
+        if not separator or target not in LIBRARY_NAMES:
             raise ValueError('Expected --native <supported-target>=<built-library>')
         path = Path(filename)
         data = path.read_bytes()
-        expected = NATIVE_TARGETS[target][2]
+        expected = LIBRARY_NAMES[target]
         if path.name != expected:
             raise ValueError('Native target/name mismatch: ' + target)
         validate_native(data, target)

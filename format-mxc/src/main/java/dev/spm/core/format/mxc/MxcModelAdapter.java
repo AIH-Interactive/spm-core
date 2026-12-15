@@ -49,6 +49,7 @@ public final class MxcModelAdapter implements ModelFormatAdapter {
             var functions = projection.functions(strings);
             int skipped = 0;
             var keys = new HashSet<String>();
+            var images = new LinkedHashMap<ResourceKey, VerifiedPayload>();
             for (var target : manifest.renderTargets()) {
                 token.check();
                 if (target.kind() != 1) { skipped++; continue; }
@@ -61,20 +62,39 @@ public final class MxcModelAdapter implements ModelFormatAdapter {
                 metadata.put("settings",settings);
                 metadata.put("user_functions",functions);
                 var json = new JsonObject(metadata);
+                var skins = new ArrayList<Material>();
+                for (var texture : target.textures().entrySet()) {
+                    var image = texture.getValue().uv();
+                    if (image == null || image.blobId() == 0) continue;
+                    String chunk = "blob-" + image.blobId();
+                    var resource = new ResourceKey("mxc/" + chunk);
+                    if (!images.containsKey(resource)) {
+                        if (images.size() >= policy.maxEntries()) throw failure(request,ImportErrorCode.RESOURCE_LIMIT,null);
+                        var payload = container.readLogical(chunk,policy,budget,token);
+                        tx.retain(payload);
+                        retained = Math.addExact(retained, payload.length());
+                        if (retained > policy.maxExpandedBytes()) throw failure(request,ImportErrorCode.EXPANDED_LIMIT,null);
+                        images.put(resource,payload);
+                    }
+                    skins.add(new Material(texture.getKey(), Math.max(1, Math.toIntExact(image.width())),
+                            Math.max(1, Math.toIntExact(image.height())), List.of(resource)));
+                }
                 for (var entry : model.geoModels().entrySet()) {
                     token.check();
                     if (keys.size() >= policy.maxEntries()) throw failure(request,ImportErrorCode.RESOURCE_LIMIT,null);
                     String key = "player".equals(target.targetId()) ? entry.getKey() : target.targetId()+"/"+entry.getKey();
                     if (key.isBlank() || !keys.add(key)) throw new IOException("Duplicate or empty MXC variant");
-                    tx.add(key,document(source.identity(),key,entry.getValue(),json,token));
+                    tx.add(key,document(source.identity(),key,entry.getValue(),json,skins,token));
                 }
             }
             if (keys.isEmpty()) throw failure(request,ImportErrorCode.UNSUPPORTED_FEATURE,null);
             if (projection.bytecodePrograms()+projection.unsupportedPrograms() > 0) {
                 warning(tx,request,"MXC programs lowered to zero: bytecode="+projection.bytecodePrograms()
-                        +", unknown="+projection.unsupportedPrograms());
+                        +", unknown="+projection.unsupportedPrograms()+", "+projection.diagnostics());
             }
-            warning(tx,request,"MXC geometry only: textures, sounds and auxiliary assets are not bound; skipped targets="+skipped);
+            tx.resources(ResourceCatalog.of(images.keySet(),
+                    resource -> new java.io.ByteArrayInputStream(images.get(resource).array())));
+            warning(tx,request,"MXC sounds and auxiliary assets are not bound; skipped targets="+skipped);
             token.check();
             return tx.finish();
         } catch (ModelImportException e) { throw e; }
@@ -119,7 +139,7 @@ public final class MxcModelAdapter implements ModelFormatAdapter {
     }
 
     private static ModelDocument document(String identity,String key,MxcSchema.GeoModel geo,
-                                          JsonObject metadata,CancellationToken token) throws IOException {
+                                          JsonObject metadata,List<Material> skins,CancellationToken token) throws IOException {
         int n = geo.bones().size();
         if (n == 0) throw new IOException("No MXC bones");
         var names = geo.bones().stream().map(MxcSchema.Bone::name).toList();
@@ -185,9 +205,12 @@ public final class MxcModelAdapter implements ModelFormatAdapter {
         var bindPose = new BonePose(rotations,pose.translations(),pose.scales(),pose.ownHidden(),pose.childrenHidden(),pose.glow());
         var meshes = new ArrayList<Mesh>();
         if (count>0) meshes.add(new Mesh(key,new VertexBatch(xyz,normals,owners),uv,triangles,faces,
-                new Bounds(min[0],min[1],min[2],max[0],max[1],max[2]),0));
-        var material = new Material("default",Math.max(1,(int)geo.properties().textureWidth()),
+                new Bounds(min[0],min[1],min[2],max[0],max[1],max[2]),skins.isEmpty() ? 0 : 1));
+        var material = new Material("mxc:untextured",Math.max(1,(int)geo.properties().textureWidth()),
                 Math.max(1,(int)geo.properties().textureHeight()),List.of());
-        return new ModelDocument(identity,"ysm-v3",skeleton,meshes,bindPose,List.of(material),List.of(),metadata);
+        var materials = new ArrayList<Material>();
+        materials.add(material);
+        materials.addAll(skins);
+        return new ModelDocument(identity,"ysm-v3",skeleton,meshes,bindPose,materials,List.of(),metadata);
     }
 }

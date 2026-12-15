@@ -127,6 +127,10 @@ final class AdapterRoutingTest {
                         assertTrue(doc.meshes().get(0).vertices().vertexCount()>0);
                         assertTrue(doc.metadata().values().containsKey("animations"));
                         assertFalse(result.diagnostics().isEmpty());
+                        var skin = doc.materials().get(1);
+                        try (var imageStream = result.resources().open(skin.resources().get(0))) {
+                            assertEquals(16, imageStream.readNBytes(16).length);
+                        }
                     }
                     assertEquals(0,budget.used());
                 }
@@ -138,4 +142,3 @@ final class AdapterRoutingTest {
         assertTrue(value.isPresent(), "expected a value");
         return value.orElseThrow();
     }}
-

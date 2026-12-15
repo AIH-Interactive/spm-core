@@ -15,11 +15,14 @@ import java.util.Map;
 
 /**
  * Projects mxc animation/control programs into the archival Bedrock-shaped scene JSON already
- * consumed by Core's scene compiler. Source programs (format=0) pass through verbatim. Bytecode or
- * unknown program envelopes are never interpreted: each occurrence degrades to constant zero and is
- * counted for one explicit import diagnostic.
+ * consumed by Core's scene compiler. Source programs (format=0) pass through verbatim. Bytecode is
+ * translated once at import when the optional public decoder is present.
  */
 final class MxcSceneProjection {
+    private final java.util.Map<String,Integer> failures = new java.util.LinkedHashMap<>();
+    private long translated;
+    private boolean missing;
+    String diagnostics() { return "translated="+translated+", failures="+failures; }
     private long sourcePrograms;
     private long bytecodePrograms;
     private long unsupportedPrograms;
@@ -197,8 +200,8 @@ final class MxcSceneProjection {
             sourcePrograms++;
             return new JsonString(program.source());
         }
-        degrade(program);
-        return new JsonNumber(0);
+        String result = translate(program);
+        return result == null ? new JsonNumber(0) : new JsonString(result);
     }
 
     /** A textual program slot degrades to constant zero; blank conditions retain their authored true default. */
@@ -210,13 +213,28 @@ final class MxcSceneProjection {
             if (condition && source.isBlank()) return "1";
             return source;
         }
-        degrade(program);
-        return "0";
+        String result = translate(program);
+        return result == null ? "0" : result;
     }
 
-    private void degrade(MxcSchema.Program program) {
-        if (program.hasBytecode() || program.format() == 1) bytecodePrograms++;
-        else unsupportedPrograms++;
+    private String translate(MxcSchema.Program program) {
+        String reason = "unknown format";
+        if (program.format() == 1) {
+            reason = "Semaweave decoder unavailable";
+            if (!missing) {
+                try {
+                    String result = MxcProgramTranslator.translate(program.bytecode());
+                    translated++;
+                    return result;
+                } catch (IllegalArgumentException failure) {
+                    reason = failure.getMessage();
+                    missing = "Semaweave decoder unavailable".equals(reason);
+                }
+            }
+            bytecodePrograms++;
+        } else unsupportedPrograms++;
+        failures.merge(reason,1,Integer::sum);
+        return null;
     }
 
     private JsonObject controller(MxcSchema.AnimationController controller) throws IOException {

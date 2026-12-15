@@ -182,6 +182,17 @@ jobs:
             args+=(--native-library "native-rust/target/$target/release/$library")
           fi
           python scripts/measure_baseline.py "${args[@]}" --output .gradle/core-ci/artifact/baseline-metrics.json --created "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      - name: Preserve the tested native library for release packaging
+        if: ${{ matrix.native_target != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: library-${{ matrix.native_target }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            native-rust/target/${{ matrix.native_target }}/release/spm_core_native.dll
+            native-rust/target/${{ matrix.native_target }}/release/libspm_core_native.so
+            native-rust/target/${{ matrix.native_target }}/release/libspm_core_native.dylib
+          if-no-files-found: error
+          retention-days: 14
       - name: Preserve actual logs, XML and candidate files, including on failure
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
