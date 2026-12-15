@@ -80,7 +80,7 @@ final class CodedPlayback implements CodedControl {
         if (jsonRuntime == null) return false;
         var pending = new java.util.ArrayList<EffectTimeline.Pending>();
         if (!jsonInitialized) {
-            jsonRuntime.initialize(context, pending);
+            jsonRuntime.initialize(step, context, pending);
             jsonInitialized = true;
         } else {
             jsonRuntime.tick(step, context, pending);

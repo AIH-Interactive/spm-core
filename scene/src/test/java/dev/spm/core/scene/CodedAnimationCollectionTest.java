@@ -8,6 +8,19 @@ import static dev.spm.core.scene.PoseControllerTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CodedAnimationCollectionTest {
+    @Test void delayedJsonStartKeepsTheSharedClockButStartsLocalTimeAtZero() {
+        var lib = library(obj("a", obj("loop", true, "animation_length", 1,
+                "timeline", obj("0", "v.started=q.life_time;"))));
+        var json = obj("animation_controllers", obj("late", obj("initial_state", "idle",
+                "states", obj("idle", obj("animations", List.of("a"))))));
+        var graph = PoseControllerDefinition.decode(json, "late", lib, budget());
+        var playback = new CodedPlayback(lib, 1, 0, false, BonePose.identity(1), graph);
+        var context = new MolangContext(Map.of(),Map.of(),Map.of(),budget());
+        assertTrue(playback.tickJson(2, context.overlayStep(2.0/60, 1.0/60), true));
+        assertEquals(0, playback.jsonStateTime);
+        assertTrue(playback.tickJson(3, context.overlayStep(3.0/60, 1.0/60), true));
+        assertEquals(1.0/60, playback.jsonStateTime, 1e-9);
+    }
     @Test void collectionResetStartsANewGenerationAndRetiresOldEffects() {
         var library=library(obj("a",obj("loop",true,"animation_length",1,"sound_effects",obj("0","start.sound"))));
         var owner=new CodedAnimationCollection(library,BonePose.identity(1),List.of(controller("main","ctrl.set_animation('a'); return 2;","a")),60,42);

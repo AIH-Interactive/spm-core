@@ -23,6 +23,20 @@ class MxcProgramTranslatorTest {
         MolangProgram.compile(source);
     }
 
+    @Test void onlyRecognizedUserFunctionNamespaceCanQualifyASafeName() throws Exception {
+        for (String key : List.of("ribb_coll_cube", "ysm.user-function:ribb_coll_cube")) {
+            String source = MxcProgramTranslator.render(List.of(new Symbol(
+                    new Ref("USER_FUNCTION", key), "INVOKE", List.of(new F32(1)))));
+            assertEquals("function.ribb_coll_cube(1.0)", source);
+            MolangProgram.compile(source);
+        }
+        for (String key : List.of("other:ribb_coll_cube", "ysm.user-function:", "ysm.user-function:x;v.bad=1",
+                "ysm.user-function:query.bad", "ysm.user-function:ysm.user-function:x")) {
+            assertThrows(IllegalArgumentException.class, () -> MxcProgramTranslator.render(List.of(
+                    new Symbol(new Ref("USER_FUNCTION", key), "INVOKE", List.of()))));
+        }
+    }
+
     @Test void rejectsUnknownAndOversizedInputs() {
         assertThrows(IllegalArgumentException.class, () -> MxcProgramTranslator.translate(new byte[65537]));
         assertThrows(IllegalArgumentException.class, () -> MxcProgramTranslator.translate(new byte[]{-1}));

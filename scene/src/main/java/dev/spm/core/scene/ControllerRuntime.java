@@ -87,14 +87,20 @@ final class ControllerRuntime<P> {
         return context.overlayControllerState(elapsed, any || !applied, all);
     }
     void initialize(MolangContext context, List<EffectTimeline.Pending> effects) {
+        initialize(0, context, effects);
+    }
+    // A JSON slot can join a running collection. Effects use its global step;
+    // timeAt(step) still starts the new state at local time zero.
+    void initialize(long step, MolangContext context, List<EffectTimeline.Pending> effects) {
+        enteredStep = currentStep = step;
         state = definition.initialState();
-        run(definition.states().get(state).onEntry(), contextAt(context, 0));
-        execution.enter(state,0,contextAt(context,0),effects);
-        weights(contextAt(context, 0));
-        execution.begin(active,contextAt(context,0));
-        initialEffects(0, effects, contextAt(context,0));
-        sample(0, context);
-        if(execution.traverseInitialEmptyStates() && definition.states().get(state).animations().isEmpty()) tick(0,context,effects);
+        run(definition.states().get(state).onEntry(), contextAt(context, step));
+        execution.enter(state,step,contextAt(context,step),effects);
+        weights(contextAt(context, step));
+        execution.begin(active,contextAt(context,step));
+        initialEffects(step, effects, contextAt(context,step));
+        sample(step, context);
+        if(execution.traverseInitialEmptyStates() && definition.states().get(state).animations().isEmpty()) tick(step,context,effects);
     }
     void tick(long step, MolangContext context, List<EffectTimeline.Pending> effects) {
         currentStep = step;

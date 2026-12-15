@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 /** Import-only bridge to the optional public portable-program API. Never executes vendor codegen. */
 final class MxcProgramTranslator {
     private static final String API = "dev.semaweave.program.";
+    private static final String USER_FUNCTION_PREFIX = "ysm.user-function:";
     private static final Pattern NAME = Pattern.compile("[a-z_][a-z_0-9]{0,255}");
     private static final Map<String,String> OPS = Map.ofEntries(
             Map.entry("AND","&&"), Map.entry("OR","||"), Map.entry("EQ","=="), Map.entry("NEQ","!="),
@@ -137,7 +138,9 @@ final class MxcProgramTranslator {
             }
             case "USER_FUNCTION" -> {
                 if (!invoke) throw bad("function reference");
-                out.append("function.").append(name(key));
+                // Portable symbols qualify the function, whereas StringData declares its local name.
+                String local = key.startsWith(USER_FUNCTION_PREFIX) ? key.substring(USER_FUNCTION_PREFIX.length()) : key;
+                out.append("function.").append(name(local));
             }
             case "EXTERNAL" -> {
                 int colon = key.indexOf(':');
