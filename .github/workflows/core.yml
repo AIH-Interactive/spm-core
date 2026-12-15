@@ -316,8 +316,12 @@ jobs:
           set -euo pipefail
           # No --no-install-recommends: on Ubuntu the target libc headers arrive as a Recommends of
           # the gcc package, and without them the final link fails for a missing crt object.
-          sudo apt-get update
-          sudo apt-get install -y "${{ matrix.cross_pkg }}"
+          # These toolchains only need the signed Ubuntu archives. Ignore unrelated runner feeds.
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$sources"
+          ubuntu_only=(-o "Dir::Etc::sourcelist=$sources" -o "Dir::Etc::sourceparts=-")
+          sudo apt-get "${ubuntu_only[@]}" update
+          sudo apt-get "${ubuntu_only[@]}" install -y "${{ matrix.cross_pkg }}"
           # `gcc-13-<triple>` installs the versioned `gcc-13` driver; the unversioned `-gcc` symlink
           # comes from the metapackage, which does not exist for every architecture on noble (there
           # is no `gcc-loongarch64-linux-gnu`). Accept either and report what is actually there.

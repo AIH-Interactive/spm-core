@@ -20,7 +20,13 @@ def releaseVersionList = releaseVersions.join(', ')
 allprojects {
     group = 'dev.spm.core'
     version = providers.gradleProperty('spmCoreVersion').get()
-    repositories { mavenCentral() }
+    repositories {
+        // Avoid shared runner IP rate limits. Dependency locks and SHA-256 verification still apply.
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        }
+        mavenCentral()
+    }
 }
 subprojects {
     apply plugin: 'java-library'

@@ -18,10 +18,10 @@ OHMY = 'd2536542747a1aa5c02594827f579171c525843c'
 # 2026-11-04: the per-loader repositories were merged into one repository per
 # Minecraft version (Fabric + NeoForge physically deduplicated, single Gradle
 # build). The eight Fa*/Neo* directories no longer exist, so the branch map now
-# lists the four merged repositories and their actual branches.
+# lists the merged repositories and their actual branches.
 # Reference: docs/2026-11-04/SPM_LOADER_MERGE_EXECUTION_2026-11-04.md
 BRANCHES = [('1.21.1', '1.21.1'), ('26.1.2', '26.1.2'),
-            ('26.2', 'main'), ('26.3', '26.3')]
+            ('26.2', 'main'), ('26.3', '26.3'), ('26.4', '26.4')]
 
 
 def branch_ci_matrix(repo: Path, expected_branch: str) -> tuple[list[dict], list[str]]:
