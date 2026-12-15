@@ -91,10 +91,18 @@ public final class BbmodelAnimationLibrary {
      * One compiled clip. {@code lengthSeconds} is the longer of the authored
      * {@code animation_length} and the last authored key, so a clip whose length field is missing
      * still plays all of its keys.
+     *
+     * <p>{@code timelineEffects} carries authored instruction text verbatim from the animator's
+     * {@code timeline} map; this class does not execute those instructions, and
+     * {@link BbmodelAnimationLibrary#capabilities(ModelDocument)} continues to report
+     * {@code timeline} as ineffective. {@code blendWeightExpression} is the authored Molang text
+     * when {@code blend_weight} was an expression rather than a number; {@code blendWeight} remains
+     * the numeric fallback used when that expression is unreadable or non-finite.
      */
     public record Clip(String name, double lengthSeconds, Loop loop, boolean override,
                        String animTimeUpdate, double startDelaySeconds, double blendWeight,
-                       List<Cue> soundEffects, List<Cue> particleEffects) {
+                       List<Cue> soundEffects, List<Cue> particleEffects,
+                       List<Cue> timelineEffects, String blendWeightExpression) {
         public Clip {
             if (Objects.requireNonNull(name).isBlank()) throw new IllegalArgumentException("Blank clip name");
             if (!Double.isFinite(lengthSeconds) || lengthSeconds < 0) throw new IllegalArgumentException("Invalid clip length");
@@ -103,6 +111,14 @@ public final class BbmodelAnimationLibrary {
             Objects.requireNonNull(loop);
             soundEffects = List.copyOf(soundEffects);
             particleEffects = List.copyOf(particleEffects);
+            timelineEffects = List.copyOf(timelineEffects);
+        }
+        /** Pre-1.4 shape kept for callers compiled against the original record constructor. */
+        public Clip(String name, double lengthSeconds, Loop loop, boolean override,
+                    String animTimeUpdate, double startDelaySeconds, double blendWeight,
+                    List<Cue> soundEffects, List<Cue> particleEffects) {
+            this(name, lengthSeconds, loop, override, animTimeUpdate, startDelaySeconds, blendWeight,
+                    soundEffects, particleEffects, List.of(), null);
         }
     }
 
@@ -118,8 +134,9 @@ public final class BbmodelAnimationLibrary {
     }
     private record Key(double time, Interp interp, Scalar x, Scalar y, Scalar z) {}
     private record Track(int boneIndex, List<Key> rotation, List<Key> position, List<Key> scale) {}
-    /** A compiled clip plus the optional Molang {@code blend_weight} program that scales it. */
-    private record Compiled(Clip clip, List<Track> tracks, MolangProgram blendWeight) {}
+    /** A compiled clip plus the optional Molang programs that scale and re-time it. */
+    private record Compiled(Clip clip, List<Track> tracks, MolangProgram blendWeight,
+                            MolangProgram animTimeUpdate) {}
 
     private final Map<String, Compiled> clips;
     private final ScriptBudget budget;
@@ -295,6 +312,8 @@ public final class BbmodelAnimationLibrary {
         return slots;
     }
     public int clipCount() { return clips.size(); }
+    /** Number of skeleton bones the compiled tracks address. */
+    public int boneCount() { return boneCount; }
     public boolean contains(String name) { return clips.containsKey(Objects.requireNonNull(name)); }
     /**
      * Metadata of one clip.
@@ -322,7 +341,7 @@ public final class BbmodelAnimationLibrary {
      * @throws IllegalArgumentException when the clip is unknown or an array has the wrong length
      */
     public void sample(String name, double seconds, float[] rotations, float[] translations, float[] scales) {
-        sample(name, seconds, 0.0, rotations, translations, scales);
+        sample(name, seconds, 0.0, 1.0, rotations, translations, scales);
     }
     /**
      * Applies one clip with an explicit frame delta.
@@ -333,6 +352,19 @@ public final class BbmodelAnimationLibrary {
      */
     public void sample(String name, double seconds, double deltaSeconds, float[] rotations,
                        float[] translations, float[] scales) {
+        sample(name, seconds, deltaSeconds, 1.0, rotations, translations, scales);
+    }
+    /**
+     * Applies one clip with an explicit frame delta and an extra non-negative contribution weight.
+     *
+     * <p>The multiplier is the runtime selection weight a Host applies on top of the clip's authored
+     * {@code blend_weight} (for example a controller binding weight or a transition fade). It scales
+     * rotation, translation and scale deltas relative to the base pose; {@code override} clips still
+     * replace only the channels they author. Passing {@code 1.0} is identical to the six-argument
+     * {@link #sample(String, double, double, float[], float[], float[])}.
+     */
+    public void sample(String name, double seconds, double deltaSeconds, double contributionWeight,
+                       float[] rotations, float[] translations, float[] scales) {
         Objects.requireNonNull(rotations);
         Objects.requireNonNull(translations);
         Objects.requireNonNull(scales);
@@ -342,11 +374,14 @@ public final class BbmodelAnimationLibrary {
         }
         if (!Double.isFinite(seconds)) throw new IllegalArgumentException("Non-finite animation time");
         if (!Double.isFinite(deltaSeconds)) throw new IllegalArgumentException("Non-finite frame delta");
+        if (!Double.isFinite(contributionWeight) || contributionWeight < 0.0) {
+            throw new IllegalArgumentException("Contribution weight must be finite and non-negative");
+        }
         var compiled = compiled(name);
         var clip = compiled.clip();
         double authored = Math.max(0.0, seconds - clip.startDelaySeconds());
-        double animTime = animTime(clip, authored, seconds, deltaSeconds);
-        double weight = weight(compiled, animTime);
+        double animTime = animTime(compiled, authored, seconds, deltaSeconds);
+        double weight = weight(compiled, animTime) * contributionWeight;
         double time = localTime(clip, authored);
         for (Track track : compiled.tracks()) {
             budget.step();
@@ -390,6 +425,14 @@ public final class BbmodelAnimationLibrary {
     public List<Cue> particleCues(String name, double fromSeconds, double toSeconds) {
         return cues(compiled(name).clip(), compiled(name).clip().particleEffects(), fromSeconds, toSeconds);
     }
+    /**
+     * Authored timeline instruction cues a playback window crossed. Identical window rules to
+     * {@link #soundCues}: a cue on a later loop pass keeps its authored text and carries the
+     * occurrence time in {@link Cue#timeSeconds()}. The instructions are data here and are not run.
+     */
+    public List<Cue> timelineCues(String name, double fromSeconds, double toSeconds) {
+        return cues(compiled(name).clip(), compiled(name).clip().timelineEffects(), fromSeconds, toSeconds);
+    }
     private static List<Cue> cues(Clip clip, List<Cue> authored, double from, double to) {
         if (!Double.isFinite(from) || !Double.isFinite(to) || to <= from || authored.isEmpty()) return List.of();
         double length = clip.lengthSeconds();
@@ -411,14 +454,14 @@ public final class BbmodelAnimationLibrary {
         return List.copyOf(fired);
     }
 
-    /** The time Molang keys are evaluated against, after {@code anim_time_update} if it compiled. */
-    private double animTime(Clip clip, double authored, double seconds, double deltaSeconds) {
-        if (clip.animTimeUpdate() == null) return authored;
+    /** The time Molang keys are evaluated against, after the compiled {@code anim_time_update}. */
+    private double animTime(Compiled compiled, double authored, double seconds, double deltaSeconds) {
+        MolangProgram update = compiled.animTimeUpdate();
+        if (update == null) return authored;
         try {
-            var program = MolangProgram.compile(clip.animTimeUpdate());
             var context = new MolangContext(Map.of("anim_time", authored, "delta_time", deltaSeconds,
                     "life_time", seconds), Map.of(), Map.of(), budget);
-            double value = program.evaluate(context);
+            double value = update.evaluate(context);
             return Double.isFinite(value) ? value : authored;
         } catch (RuntimeException unreadable) {
             return authored;
@@ -462,19 +505,29 @@ public final class BbmodelAnimationLibrary {
         double authored = number(animation.values().get("animation_length"), number(animation.values().get("length"), 0.0));
         Loop loop = parseLoop(string(animation.values().get("loop"), "once"));
         boolean override = animation.values().get("override") instanceof ModelDocument.JsonBoolean value && value.value();
-        String animTimeUpdate = animation.values().get("anim_time_update") instanceof JsonString text
-                && compiles(text.value()) ? text.value() : null;
+        String animTimeUpdate = null;
+        MolangProgram animTimeUpdateProgram = null;
+        if (animation.values().get("anim_time_update") instanceof JsonString text) {
+            try {
+                animTimeUpdateProgram = MolangProgram.compile(text.value());
+                animTimeUpdate = text.value();
+            } catch (RuntimeException unreadable) {
+                animTimeUpdateProgram = null;
+            }
+        }
         double startDelay = Math.max(0.0, number(animation.values().get("start_delay"), 0.0));
         double blendWeight = Math.max(0.0, number(animation.values().get("blend_weight"), 1.0));
         var tracks = new ArrayList<Track>();
         var sounds = new ArrayList<Cue>();
         var particles = new ArrayList<Cue>();
+        var timelines = new ArrayList<Cue>();
         JsonValue rawAnimators = animation.values().get("animators");
         if (rawAnimators instanceof JsonObject animators) {
             for (JsonValue raw : animators.values().values()) {
                 if (!(raw instanceof JsonObject animator)) continue;
                 collectCues(animator, "sound_effects", sounds);
                 collectCues(animator, "particle_effects", particles);
+                collectCues(animator, "timeline", timelines);
                 String boneName = string(animator.values().get("name"), "");
                 Integer boneIndex = boneIndexByName.get(boneName);
                 if (boneIndex == null) continue;
@@ -499,14 +552,18 @@ public final class BbmodelAnimationLibrary {
         }
         sounds.sort(Comparator.comparingDouble(Cue::timeSeconds));
         particles.sort(Comparator.comparingDouble(Cue::timeSeconds));
+        timelines.sort(Comparator.comparingDouble(Cue::timeSeconds));
         MolangProgram weightProgram = null;
         JsonValue rawWeight = animation.values().get("blend_weight");
+        String blendWeightExpression = null;
         if (rawWeight instanceof JsonString text && !text.value().isBlank() && !numeric(text.value())) {
+            blendWeightExpression = text.value();
             try { weightProgram = MolangProgram.compile(text.value().trim()); }
             catch (RuntimeException unreadable) { weightProgram = null; }
         }
         return new Compiled(new Clip(name, length, loop, override, animTimeUpdate, startDelay, blendWeight,
-                List.copyOf(sounds), List.copyOf(particles)), List.copyOf(tracks), weightProgram);
+                List.copyOf(sounds), List.copyOf(particles), List.copyOf(timelines), blendWeightExpression),
+                List.copyOf(tracks), weightProgram, animTimeUpdateProgram);
     }
 
     /** Reads Blockbench's animator channel map: an object keyed by authored time in seconds. */
@@ -566,21 +623,31 @@ public final class BbmodelAnimationLibrary {
             try { time = Double.parseDouble(cues.key(index).trim()); }
             catch (NumberFormatException notATime) { continue; }
             if (!Double.isFinite(time) || time < 0) continue;
-            JsonValue entry = cues.value(index);
-            String effect;
-            String locator = null;
-            String preEffectScript = null;
-            if (entry instanceof JsonString text) {
-                effect = text.value();
-            } else if (entry instanceof JsonObject object) {
-                effect = string(object.values().get("effect"), "");
-                locator = optionalText(object, "locator");
-                preEffectScript = optionalText(object, "pre_effect_script");
-            } else {
-                effect = "";
-            }
-            if (!effect.isBlank()) into.add(new Cue(time, effect, locator, preEffectScript));
+            collectCueValues(time, cues.value(index), into);
         }
+    }
+    /** Reads one authored cue value; an array is the authored multi-cue shorthand for one time. */
+    private static void collectCueValues(double time, JsonValue entry, List<Cue> into) {
+        if (entry instanceof JsonArray array) {
+            for (JsonValue element : array.values()) collectCueValues(time, element, into);
+            return;
+        }
+        String effect;
+        String locator = null;
+        String preEffectScript = null;
+        if (entry instanceof JsonString text) {
+            effect = text.value();
+        } else if (entry instanceof JsonObject object) {
+            JsonValue rawEffect = object.values().get("effect");
+            if (rawEffect == null) rawEffect = object.values().get("script");
+            if (rawEffect == null) rawEffect = object.values().get("command");
+            effect = string(rawEffect, "");
+            locator = optionalText(object, "locator");
+            preEffectScript = optionalText(object, "pre_effect_script");
+        } else {
+            effect = "";
+        }
+        if (!effect.isBlank()) into.add(new Cue(time, effect, locator, preEffectScript));
     }
     /** A string field, or {@code null} when the author wrote nothing usable there. */
     private static String optionalText(JsonObject object, String field) {
@@ -683,4 +750,3 @@ public final class BbmodelAnimationLibrary {
         return keys.isEmpty() ? 0.0 : keys.get(keys.size() - 1).time();
     }
 }
-
