@@ -1,4 +1,6 @@
-﻿# Omni Morph Lua API 分工与补充指南
+# Omni Morph Lua API 分工与补充指南
+
+[Core 移植计划](LUA_API_PORTING_PLAN.md) 仅覆盖公用库。下文列出的模组职责用于说明边界，不属于 Core 验收项。
 
 适用版本为 spm-core `omm-extra-lua` 合入 `release/1.4.0` 后的 `8fd2caf`，对照 `refs/omni-morph` 的 `261e0b40`。结论来自源码注册和调用路径，未验证脚本行为等价。旧报告以 `9dd8268` 为基线，其缺口清单已过时。对比 `d5c381c..8fd2caf`，`script-lua` 与 `format-figura` 无文件差异。底层动画、预算等改动仍可能改变运行结果。
 
@@ -34,7 +36,7 @@
 
 | 尚无同名入口（14） | 建议归属 |
 | --- | --- |
-| `avatar_controls`、`action_wheel`、`keybinds`、`ysm_actions` | 见上表。优先在模组接入实际交互 |
+| `avatar_controls`、`action_wheel`、`keybinds`、`ysm_actions` | 见上表。实际交互归模组 |
 | `ysm_model` | getPart、getParts、getRootParts、getLocator、getLocators 适合基于模型数据提供。游戏实体挂点和最终渲染空间由模组解析 |
 | `ysm_display` | getFood、getExperienceLevel、getMovementInput、getEffectLevel、isSynced 的数据来自模组。Core 可读取已授权快照 |
 | `textures`、`resources` | 归档目录与有预算的 CPU 数据处理可共享。资源包查找、动态纹理注册和 GPU 上传归模组 |
@@ -51,12 +53,12 @@
 ## 后续补充顺序与核对方法
 
 1. 先查绑定和已有测试。对同名函数比较冒号与点号、默认参数、返回值、错误和别名。优先核对 JSON 构造器、部件层级和定位点。
-2. 对读游戏数据的函数，先列出所需快照字段、单位和缺失值语义。对写游戏状态的函数，分别验证 Core 产生的命令和模组执行效果。
-3. 对控件与事件，分别验证声明、脚本赋值和一次真实用户输入，检查回调参数、次数与权限。未接入的宿主能力应明确报告不可用。
-4. 新增绑定时分别复核普通和穿戴入口。Java 功能验证与实际游戏验证分开记录。
+2. 对读游戏数据的函数，先列出所需快照字段、单位和缺失值语义。对写游戏状态的函数，Core 只验证产生的命令及其参数。
+3. 对控件与事件，验证声明、脚本赋值和显式传入的事件，检查回调参数、次数与权限。未接入的宿主能力应明确报告不可用。
+4. 新增绑定时分别复核普通和穿戴入口。Core 验收仅覆盖库内行为。
 
 ## 源码定位
 
-- [参考注册表和穿戴白名单](refs/omni-morph/common/src/main/java/org/figuramc/figura/lua/FiguraAPIManager.java#L220) · [控件注册和开页](refs/omni-morph/common/src/main/java/top/aihmc/omnimorph/lua/api/avatar_controls/AvatarControlsAPI.java#L396) · [动作轮](refs/omni-morph/common/src/main/java/org/figuramc/figura/lua/api/action_wheel/ActionWheelAPI.java)。这些链接需要本地 refs 检出。
-- [标准库](script-lua/src/main/java/dev/spm/core/lua/LuaStdLib.java) · [Figura 全局、事件、动画与命令](format-figura/src/main/java/dev/spm/core/format/figura/FiguraAvatarRuntime.java) · [向量与矩阵](format-figura/src/main/java/dev/spm/core/format/figura/FiguraVectorApi.java)
-- [标准库测试](script-lua/src/test/java/dev/spm/core/lua/LuaStdLibExtensionsTest.java) · [Figura 扩展测试](format-figura/src/test/java/dev/spm/core/format/figura/FiguraRuntimeExtensionsTest.java)。本次仅审阅源码。
+- [参考注册表和穿戴白名单](../../refs/omni-morph/common/src/main/java/org/figuramc/figura/lua/FiguraAPIManager.java#L220) · [控件注册和开页](../../refs/omni-morph/common/src/main/java/top/aihmc/omnimorph/lua/api/avatar_controls/AvatarControlsAPI.java#L396) · [动作轮](../../refs/omni-morph/common/src/main/java/org/figuramc/figura/lua/api/action_wheel/ActionWheelAPI.java)。这些链接需要本地 refs 检出。
+- [标准库](../../script-lua/src/main/java/dev/spm/core/lua/LuaStdLib.java) · [Figura 全局、事件、动画与命令](../../format-figura/src/main/java/dev/spm/core/format/figura/FiguraAvatarRuntime.java) · [向量与矩阵](../../format-figura/src/main/java/dev/spm/core/format/figura/FiguraVectorApi.java)
+- [标准库测试](../../script-lua/src/test/java/dev/spm/core/lua/LuaStdLibExtensionsTest.java) · [Figura 扩展测试](../../format-figura/src/test/java/dev/spm/core/format/figura/FiguraRuntimeExtensionsTest.java)。本次仅审阅源码。

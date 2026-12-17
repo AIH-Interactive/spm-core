@@ -7,5 +7,5 @@
 - Freeze logical data, JNI, C ABI and Host-specific layouts separately. Reject incompatible libraries before use. Failed batches must not publish partial output.
 - Public arrays/collections are immutable snapshots. Leases bind to an actual generation. A retired generation cannot debit a replacement.
 - Test real behavior before implementation; run Java-only and native paths separately. Never claim ISA/OS/game/GPU support from source inspection or cross-compilation alone.
-- Build artifacts are ignored. Essential source/dependency/license manifests are product files; task plans and work logs belong under D:/SparkleMorpher/docs.
+- Build artifacts are ignored. Essential source/dependency/license manifests are product files; keep Core plans and work logs under docs/<topic>/ in this repository, except for the root AGENT_HANDOFF.md.
 - Do not create or update codegraph indexes automatically. Do not use the retired .worktrees folders.
