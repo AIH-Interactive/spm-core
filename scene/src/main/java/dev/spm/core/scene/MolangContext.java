@@ -756,7 +756,8 @@ public final class MolangContext {
     MolangProgram findFunction(String name) { return functions.get(name); }
     static Map<String, Double> numericCopy(Map<String, Double> source) {
         Objects.requireNonNull(source);
-        Map<String, Double> result = new HashMap<>();
+        if (source.isEmpty()) return new HashMap<>(0);
+        Map<String, Double> result = new HashMap<>(Math.max(8, source.size() * 2));
         source.forEach((key, value) -> {
             String normalized = Objects.requireNonNull(key).toLowerCase(Locale.ROOT);
             if (result.putIfAbsent(normalized, finite(Objects.requireNonNull(value))) != null) {

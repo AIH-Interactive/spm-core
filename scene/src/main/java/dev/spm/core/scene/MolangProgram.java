@@ -183,11 +183,29 @@ public final class MolangProgram {
             Map.entry("random", 2), Map.entry("random_integer", 2), Map.entry("randomi", 2),
             Map.entry("die_roll", 3), Map.entry("die_roll_integer", 3), Map.entry("roll", 3), Map.entry("rolli", 3));
     final Node root;
+    final boolean mayWriteVars;
     private volatile MolangBytecode numCode;
     private volatile MolangBytecode valCode;
     private volatile MolangBytecode voidCode;
 
-    private MolangProgram(Node root) { this.root = root; }
+    private MolangProgram(Node root) {
+        this.root = root;
+        this.mayWriteVars = detectVarWrites(root);
+    }
+    private static boolean detectVarWrites(Node n) {
+        if (n == null) return false;
+        switch (n.kind) {
+            case K_ASSIGN_VAR_SIMPLE, K_ASSIGN_VAR_2, K_CALL_FN, K_OP, K_NULLABLE -> { return true; }
+            default -> { }
+        }
+        if (detectVarWrites(n.a) || detectVarWrites(n.b) || detectVarWrites(n.c)) return true;
+        if (n.children != null) {
+            for (Node ch : n.children) {
+                if (detectVarWrites(ch)) return true;
+            }
+        }
+        return false;
+    }
     public static MolangProgram compile(String source) {
         return compile(source,MAX_SOURCE,MAX_TOKENS);
     }
@@ -333,6 +351,7 @@ public final class MolangProgram {
     private static final ThreadLocal<Evaluation> SCRATCH_EVAL = ThreadLocal.withInitial(Evaluation::new);
     public double evaluate(MolangContext context) {
         Objects.requireNonNull(context);
+        if (mayWriteVars) context.varStore.cachedFrozen = null;
         ScriptBudget budget = context.budget();
         int[] depth = budget.depthState();
         budget.beginLease(depth);
@@ -350,6 +369,7 @@ public final class MolangProgram {
     }
     public MolangValue evaluateValue(MolangContext context) {
         Objects.requireNonNull(context);
+        if (mayWriteVars) context.varStore.cachedFrozen = null;
         ScriptBudget budget = context.budget();
         int[] depth = budget.depthState();
         budget.beginLease(depth);
@@ -368,6 +388,7 @@ public final class MolangProgram {
     }
     /** Package-private fast path for already-leased evaluation scopes (nested fn.* calls via AST fallback). */
     MolangValue evaluateValueLeased(MolangContext context, int[] depth) {
+        if (mayWriteVars) context.varStore.cachedFrozen = null;
         Evaluation eval = acquireEval(context, depth);
         try {
             MolangBytecode bc = valBytecode();
@@ -421,6 +442,7 @@ public final class MolangProgram {
     }
     /** Package-private fast path reusing one Evaluation across a list of instructions under an active lease. */
     void evaluateReused(Evaluation eval) {
+        if (mayWriteVars) eval.context.varStore.cachedFrozen = null;
         eval.reset();
         MolangBytecode bc = voidBytecode();
         ScriptBudget budget = eval.context.budget();

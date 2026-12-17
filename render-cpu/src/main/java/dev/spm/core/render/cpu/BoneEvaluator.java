@@ -68,7 +68,7 @@ public final class BoneEvaluator {
         for (float value : outer) finite(value);
         if (outer[3] != 0 || outer[7] != 0 || outer[11] != 0 || outer[15] != 1)
             throw new IllegalArgumentException("Root matrix must be affine");
-        normal(outer); // Reject a singular or unrepresentable root before traversal.
+        validateNormal(outer); // Reject a singular or unrepresentable root before traversal.
         float[] rotations = pose.rotations(), translations = pose.translations(), scales = pose.scales();
         boolean[] ownHidden = pose.ownHidden(), childrenHidden = pose.childrenHidden();
         float[] matrices = new float[Math.multiplyExact(n,16)], normals = new float[Math.multiplyExact(n,9)];
@@ -81,72 +81,118 @@ public final class BoneEvaluator {
             boolean localRoot = bone == root;
             if (!localRoot && parent >= 0 && !descendants[parent]) continue;
             int v = bone * 3;
-            if (scales[v] == 0 || scales[v+1] == 0 || scales[v+2] == 0) continue;
-            float[] local = local(skeleton, bone, rotations, translations, scales);
-            float[] world = multiply(localRoot || parent < 0 ? outer : matrices,
-                    localRoot || parent < 0 ? 0 : parent * 16, local);
-            System.arraycopy(world,0,matrices,bone*16,16);
-            System.arraycopy(normal(world),0,normals,bone*9,9);
+            float sxScale = scales[v], syScale = scales[v+1], szScale = scales[v+2];
+            if (sxScale == 0 || syScale == 0 || szScale == 0) continue;
+
+            double rx = rotations[v], ry = rotations[v+1], rz = rotations[v+2];
+            float px = skeleton.pivot(bone, 0), py = skeleton.pivot(bone, 1), pz = skeleton.pivot(bone, 2);
+            float[] parentBase = (localRoot || parent < 0) ? outer : matrices;
+            int po = (localRoot || parent < 0) ? 0 : parent * 16;
+            int dst = bone * 16;
+
+            float p0 = parentBase[po],   p1 = parentBase[po+1],  p2 = parentBase[po+2],  p3 = parentBase[po+3];
+            float p4 = parentBase[po+4], p5 = parentBase[po+5],  p6 = parentBase[po+6],  p7 = parentBase[po+7];
+            float p8 = parentBase[po+8], p9 = parentBase[po+9],  p10 = parentBase[po+10], p11 = parentBase[po+11];
+            float p12 = parentBase[po+12], p13 = parentBase[po+13], p14 = parentBase[po+14], p15 = parentBase[po+15];
+
+            float w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15;
+            if (rx == 0.0 && ry == 0.0 && rz == 0.0) {
+                float l00 = finite(sxScale), l11 = finite(syScale), l22 = finite(szScale);
+                float l30 = finite(((double) px + translations[v])     - (double) l00 * px);
+                float l31 = finite(((double) py + translations[v + 1]) - (double) l11 * py);
+                float l32 = finite(((double) pz + translations[v + 2]) - (double) l22 * pz);
+
+                w0  = finite((double)p0*l00); w1  = finite((double)p1*l00); w2  = finite((double)p2*l00); w3  = finite((double)p3*l00);
+                w4  = finite((double)p4*l11); w5  = finite((double)p5*l11); w6  = finite((double)p6*l11); w7  = finite((double)p7*l11);
+                w8  = finite((double)p8*l22); w9  = finite((double)p9*l22); w10 = finite((double)p10*l22); w11 = finite((double)p11*l22);
+                w12 = finite((double)p0*l30 + (double)p4*l31 + (double)p8*l32  + p12);
+                w13 = finite((double)p1*l30 + (double)p5*l31 + (double)p9*l32  + p13);
+                w14 = finite((double)p2*l30 + (double)p6*l31 + (double)p10*l32 + p14);
+                w15 = finite((double)p3*l30 + (double)p7*l31 + (double)p11*l32 + p15);
+            } else {
+                double cx = Math.cos(rx), sx = Math.sin(rx);
+                double cy = Math.cos(ry), sy = Math.sin(ry);
+                double cz = Math.cos(rz), sz = Math.sin(rz);
+
+                float l00 = finite((cz * cy) * sxScale);
+                float l01 = finite((sz * cy) * sxScale);
+                float l02 = finite((-sy) * sxScale);
+                float l10 = finite((cz * sy * sx - sz * cx) * syScale);
+                float l11 = finite((sz * sy * sx + cz * cx) * syScale);
+                float l12 = finite((cy * sx) * syScale);
+                float l20 = finite((cz * sy * cx + sz * sx) * szScale);
+                float l21 = finite((sz * sy * cx - cz * sx) * szScale);
+                float l22 = finite((cy * cx) * szScale);
+
+                float l30 = finite((((double) px + translations[v])     - (double) l00 * px) - (double) l10 * py - (double) l20 * pz);
+                float l31 = finite((((double) py + translations[v + 1]) - (double) l01 * px) - (double) l11 * py - (double) l21 * pz);
+                float l32 = finite((((double) pz + translations[v + 2]) - (double) l02 * px) - (double) l12 * py - (double) l22 * pz);
+
+                w0 = finite((double)p0*l00 + (double)p4*l01 + (double)p8*l02);
+                w1 = finite((double)p1*l00 + (double)p5*l01 + (double)p9*l02);
+                w2 = finite((double)p2*l00 + (double)p6*l01 + (double)p10*l02);
+                w3 = finite((double)p3*l00 + (double)p7*l01 + (double)p11*l02);
+
+                w4 = finite((double)p0*l10 + (double)p4*l11 + (double)p8*l12);
+                w5 = finite((double)p1*l10 + (double)p5*l11 + (double)p9*l12);
+                w6 = finite((double)p2*l10 + (double)p6*l11 + (double)p10*l12);
+                w7 = finite((double)p3*l10 + (double)p7*l11 + (double)p11*l12);
+
+                w8  = finite((double)p0*l20 + (double)p4*l21 + (double)p8*l22);
+                w9  = finite((double)p1*l20 + (double)p5*l21 + (double)p9*l22);
+                w10 = finite((double)p2*l20 + (double)p6*l21 + (double)p10*l22);
+                w11 = finite((double)p3*l20 + (double)p7*l21 + (double)p11*l22);
+
+                w12 = finite((double)p0*l30 + (double)p4*l31 + (double)p8*l32 + p12);
+                w13 = finite((double)p1*l30 + (double)p5*l31 + (double)p9*l32 + p13);
+                w14 = finite((double)p2*l30 + (double)p6*l31 + (double)p10*l32 + p14);
+                w15 = finite((double)p3*l30 + (double)p7*l31 + (double)p11*l32 + p15);
+            }
+
+            matrices[dst]    = w0;  matrices[dst+1]  = w1;  matrices[dst+2]  = w2;  matrices[dst+3]  = w3;
+            matrices[dst+4]  = w4;  matrices[dst+5]  = w5;  matrices[dst+6]  = w6;  matrices[dst+7]  = w7;
+            matrices[dst+8]  = w8;  matrices[dst+9]  = w9;  matrices[dst+10] = w10; matrices[dst+11] = w11;
+            matrices[dst+12] = w12; matrices[dst+13] = w13; matrices[dst+14] = w14; matrices[dst+15] = w15;
+
+            writeNormal(w0, w4, w8, w1, w5, w9, w2, w6, w10, normals, bone * 9);
             visible[bone] = !ownHidden[bone];
             descendants[bone] = !childrenHidden[bone];
             // Anchor in the PARENT frame: the bone own animated translation is deliberately excluded,
             // matching YSM locator writer (translate(pivotX - animTx, pivotY + animTy, ...)). Reporting
             // pivot + ownPosition makes every follower loop that closes over its own bone_pivot_abs
             // unit-gain: the seeded offset never decays and the part parks far from the player.
-            float[] anchorBase = (localRoot || parent < 0) ? outer : matrices;
-            int anchorOffset = (localRoot || parent < 0) ? 0 : parent * 16;
-            for (int row=0;row<3;row++) {
-                double coordinate=anchorBase[anchorOffset+12+row];
-                for (int axis=0;axis<3;axis++) coordinate += (double)anchorBase[anchorOffset+axis*4+row]*skeleton.pivot(bone,axis);
-                locators[v+row]=finite(coordinate);
-            }
+            locators[v]     = finite((double)p12 + (double)p0*px + (double)p4*py + (double)p8*pz);
+            locators[v + 1] = finite((double)p13 + (double)p1*px + (double)p5*py + (double)p9*pz);
+            locators[v + 2] = finite((double)p14 + (double)p2*px + (double)p6*py + (double)p10*pz);
         }
         return new BoneMatrices(matrices,normals,visible,descendants,locators,pose.glow(),pose.colorsRgba());
     }
 
-    private static float[] local(Skeleton skeleton, int bone, float[] r, float[] d, float[] s) {
-        int v=bone*3;
-        double cx=Math.cos(r[v]), sx=Math.sin(r[v]);
-        double cy=Math.cos(r[v+1]), sy=Math.sin(r[v+1]);
-        double cz=Math.cos(r[v+2]), sz=Math.sin(r[v+2]);
-        double[] linear={cz*cy,sz*cy,-sy,
-                cz*sy*sx-sz*cx,sz*sy*sx+cz*cx,cy*sx,
-                cz*sy*cx+sz*sx,sz*sy*cx-cz*sx,cy*cx};
-        float[] result=identity();
-        for (int column=0;column<3;column++) {
-            for (int row=0;row<3;row++) result[column*4+row]=finite(linear[column*3+row]*s[v+column]);
-        }
-        for (int row=0;row<3;row++) {
-            double translation=(double)skeleton.pivot(bone,row)+d[v+row];
-            for (int axis=0;axis<3;axis++) translation -= (double)result[axis*4+row]*skeleton.pivot(bone,axis);
-            result[12+row]=finite(translation);
-        }
-        return result;
-    }
-
-    private static float[] multiply(float[] parent, int offset, float[] local) {
-        float[] result=new float[16];
-        for (int column=0;column<4;column++) {
-            for (int row=0;row<4;row++) {
-                double value=0;
-                for (int k=0;k<4;k++) value += (double)parent[offset+k*4+row]*local[column*4+k];
-                result[column*4+row]=finite(value);
-            }
-        }
-        return result;
-    }
-
-    private static float[] normal(float[] matrix) {
+    private static void validateNormal(float[] matrix) {
         double a=matrix[0],b=matrix[4],c=matrix[8],d=matrix[1],e=matrix[5],f=matrix[9];
         double g=matrix[2],h=matrix[6],i=matrix[10];
         double determinant=a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g);
         if (determinant == 0 || !Double.isFinite(determinant))
             throw new IllegalArgumentException("Singular normal transform");
-        double[] cofactor={e*i-f*h,c*h-b*i,b*f-c*e,
-                f*g-d*i,a*i-c*g,c*d-a*f,d*h-e*g,b*g-a*h,a*e-b*d};
-        float[] result=new float[9];
-        for (int k=0;k<9;k++) result[k]=finite(cofactor[k]/determinant);
-        return result;
+        finite((e*i-f*h)/determinant); finite((c*h-b*i)/determinant); finite((b*f-c*e)/determinant);
+        finite((f*g-d*i)/determinant); finite((a*i-c*g)/determinant); finite((c*d-a*f)/determinant);
+        finite((d*h-e*g)/determinant); finite((b*g-a*h)/determinant); finite((a*e-b*d)/determinant);
+    }
+
+    private static void writeNormal(double a, double b, double c, double d, double e, double f,
+                                    double g, double h, double i, float[] normals, int dst) {
+        double determinant=a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g);
+        if (determinant == 0 || !Double.isFinite(determinant))
+            throw new IllegalArgumentException("Singular normal transform");
+        normals[dst]   = finite((e*i-f*h)/determinant);
+        normals[dst+1] = finite((c*h-b*i)/determinant);
+        normals[dst+2] = finite((b*f-c*e)/determinant);
+        normals[dst+3] = finite((f*g-d*i)/determinant);
+        normals[dst+4] = finite((a*i-c*g)/determinant);
+        normals[dst+5] = finite((c*d-a*f)/determinant);
+        normals[dst+6] = finite((d*h-e*g)/determinant);
+        normals[dst+7] = finite((b*g-a*h)/determinant);
+        normals[dst+8] = finite((a*e-b*d)/determinant);
     }
 
     private static float finite(double value) {

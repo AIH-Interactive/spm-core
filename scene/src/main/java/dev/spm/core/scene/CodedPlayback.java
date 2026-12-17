@@ -8,8 +8,8 @@ final class CodedPlayback implements CodedControl {
     enum Phase { IDLE, BEGINNING, RUNNING, ENDING }
     private static final double ENDING_SECONDS=3.0/20;
     private final PoseAnimationLibrary library;
-    final java.util.Map<String,MolangValue> contextVariables=new java.util.HashMap<>();
-    final java.util.List<java.util.List<MolangValue>> deferred=new java.util.ArrayList<>();
+    final java.util.Map<String,MolangValue> contextVariables=new java.util.HashMap<>(0);
+    final java.util.List<java.util.List<MolangValue>> deferred=new java.util.ArrayList<>(0);
     PoseClipPlayback schedule;
     double previousRunning;
     String selected="";
@@ -63,7 +63,9 @@ final class CodedPlayback implements CodedControl {
         }
     }
     private CodedPlayback(CodedPlayback other) {
-        contextVariables.putAll(other.contextVariables);deferred.addAll(other.deferred);schedule=other.schedule==null?null:other.schedule.copy();previousRunning=other.previousRunning;library=other.library;selected=other.selected;mode=other.mode;clip=other.clip;startStep=other.startStep;
+        if (!other.contextVariables.isEmpty()) contextVariables.putAll(other.contextVariables);
+        if (!other.deferred.isEmpty()) deferred.addAll(other.deferred);
+        schedule=other.schedule==null?null:other.schedule.copy();previousRunning=other.previousRunning;library=other.library;selected=other.selected;mode=other.mode;clip=other.clip;startStep=other.startStep;
         pulseStep=other.pulseStep;endingStep=other.endingStep;transitionTicks=other.transitionTicks;speed=other.speed;scaledRunning=other.scaledRunning;lastUnscaledRunning=other.lastUnscaledRunning;pureUnitSpeed=other.pureUnitSpeed;additive=other.additive;changed=other.changed;initial=other.initial;phase=other.phase;finished=other.finished;
         contributing=other.contributing;
         sparse=other.sparse;transFromSparse=other.transFromSparse;
@@ -124,7 +126,7 @@ final class CodedPlayback implements CodedControl {
         startStep=pulseStep;endingProgress=0;changed=true;phase=Phase.IDLE;finished=true;
         if(clip!=null&&override!=CodedLoopMode.CLIP_DEFAULT)clip=new PoseAnimationLibrary.Clip(clip.name(),clip.duration(),
                 switch(override){case LOOP->PoseAnimationLibrary.Loop.LOOP;case PLAY_ONCE->PoseAnimationLibrary.Loop.ONCE;case HOLD_ON_LAST_FRAME->PoseAnimationLibrary.Loop.HOLD;default->clip.loop();},
-                clip.blendWeight(),clip.startDelay(),clip.loopDelay(),clip.animTimeUpdate(),clip.overridePrevious(),clip.bones(),clip.events(),clip.timelineInstructions());
+                clip.blendWeight(),clip.startDelay(),clip.loopDelay(),clip.animTimeUpdate(),clip.overridePrevious(),clip.bones(),clip.events(),clip.timelineInstructions(),clip.channelMask());
     }
     @Override public void transition(double ticks) {if(Double.isFinite(ticks)&&ticks>=0)transitionTicks=ticks;}
     /**
@@ -206,12 +208,14 @@ final class CodedPlayback implements CodedControl {
                 running=scaledRunning;
             }
             boolean emitNow=emit&&decision!=CodedPlayDecision.PAUSE;
-            var pending=new java.util.ArrayList<EffectTimeline.Pending>();
+            boolean collectPending = emitNow && !clip.events().isEmpty();
+            java.util.List<EffectTimeline.Pending> pending=collectPending?new java.util.ArrayList<>():java.util.List.of();
             if(clip.loop()==PoseAnimationLibrary.Loop.ONCE&&running>=clip.duration()&&!changed) {
-                if(emitNow)PoseClipTimeline.range(clip,previousRunning,clip.duration(),initial,step,context,pending);
-                context.timelineEffects(pending);context.resetAnimationContext();stop(step);sparse=transFromSparse;contribRot=transFromRot;contribPos=transFromPos;contribScale=transFromScale;contributing=decision!=CodedPlayDecision.PAUSE;return;
+                if(collectPending)PoseClipTimeline.range(clip,previousRunning,clip.duration(),initial,step,context,pending);
+                if(!pending.isEmpty())context.timelineEffects(pending);
+                context.resetAnimationContext();stop(step);sparse=transFromSparse;contribRot=transFromRot;contribPos=transFromPos;contribScale=transFromScale;contributing=decision!=CodedPlayDecision.PAUSE;return;
             }
-            if(schedule!=null){schedule.advance(running,step,context,pending,emitNow);localTime=schedule.localTime();}
+            if(schedule!=null){schedule.advance(running,step,context,pending,collectPending);localTime=schedule.localTime();}
             else if(clip.loop()==PoseAnimationLibrary.Loop.LOOP&&Double.isFinite(clip.duration())&&clip.duration()>0) {
                 TimelineBudget.Planner planner=context.timelinePlanner();
                 boolean pure=planner!=null && planner.purePhysics(clip);
@@ -238,9 +242,10 @@ final class CodedPlayback implements CodedControl {
                         measuredExecuted=true;
                         double prevLocal=previousRunning-before*duration;
                         double nextLocal=running-after*duration;
-                        if(emitNow) {
+                        if(collectPending) {
                             if(prevLocal<duration) PoseClipTimeline.range(clip,prevLocal,duration,false,step,context,pending);
-                            context.timelineEffects(pending);pending.clear();context.resetAnimationContext();
+                            if(!pending.isEmpty()){context.timelineEffects(pending);pending.clear();}
+                            context.resetAnimationContext();
                             PoseClipTimeline.range(clip,0,0,true,step,context,pending);
                             double scanEnd=nextLocal<prevLocal?prevLocal:nextLocal;
                             if(scanEnd>0) PoseClipTimeline.range(clip,0,scanEnd,false,step,context,pending);
@@ -253,8 +258,8 @@ final class CodedPlayback implements CodedControl {
                     double lower=initial?0:previousRunning-before*duration;
                     for(long cycle=before;cycle<=after;cycle++) {
                         context.budget().step();double end=cycle==after?running-cycle*duration:duration;
-                        if(emitNow){if(initial||cycle>before)PoseClipTimeline.range(clip,0,0,true,step,context,pending);PoseClipTimeline.range(clip,lower,end,false,step,context,pending);}
-                        if(cycle<after){context.timelineEffects(pending);pending.clear();context.resetAnimationContext();lower=0;}
+                        if(collectPending){if(initial||cycle>before)PoseClipTimeline.range(clip,0,0,true,step,context,pending);PoseClipTimeline.range(clip,lower,end,false,step,context,pending);}
+                        if(cycle<after){if(!pending.isEmpty()){context.timelineEffects(pending);pending.clear();}context.resetAnimationContext();lower=0;}
                     }
                 }
                 localTime=running-after*duration;
@@ -263,9 +268,10 @@ final class CodedPlayback implements CodedControl {
                 }
             } else {
                 localTime=Math.min(running,clip.duration());
-                if(emitNow){if(initial)PoseClipTimeline.range(clip,0,0,true,step,context,pending);PoseClipTimeline.range(clip,previousRunning,running,false,step,context,pending);}
+                if(collectPending){if(initial)PoseClipTimeline.range(clip,0,0,true,step,context,pending);PoseClipTimeline.range(clip,previousRunning,running,false,step,context,pending);}
             }
-            context.timelineEffects(pending);previousRunning=running;initial=false;
+            if(!pending.isEmpty())context.timelineEffects(pending);
+            previousRunning=running;initial=false;
             finished=running>clip.duration();
         }
         MolangContext sampleCtx = context.overlayAnimTime(localTime);

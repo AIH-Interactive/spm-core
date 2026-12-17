@@ -20,24 +20,42 @@ public final class JavaCpuRenderer {
         int[] colors=new int[count],boneColors=matrices.colorsRgba(),vertexColors=batch.colorsRgba();
         float[] sourcePositions=batch.positions(), sourceNormals=batch.normals();
         int output=0;
+        int lastBone = -1;
+        float m0 = 0, m1 = 0, m2 = 0, m4 = 0, m5 = 0, m6 = 0, m8 = 0, m9 = 0, m10 = 0, m12 = 0, m13 = 0, m14 = 0;
+        float n0 = 0, n1 = 0, n2 = 0, n3 = 0, n4 = 0, n5 = 0, n6 = 0, n7 = 0, n8 = 0;
+        int boneGlowCached = 0, boneColorCached = 0;
         for (int input=0;input<sourceBones.length;input++) {
             int bone=sourceBones[input];
             if (!visible[bone]) continue;
-            int src=input*3, dst=output*3;
-            double[] direction=new double[3];
-            for (int row=0;row<3;row++) {
-                double point=matrices.matrix(bone,12+row), normal=0;
-                for (int axis=0;axis<3;axis++) {
-                    point += (double)matrices.matrix(bone,axis*4+row)*sourcePositions[src+axis];
-                    normal += (double)matrices.normal(bone,axis*3+row)*sourceNormals[src+axis];
-                }
-                positions[dst+row]=finite(point);
-                direction[row]=normal;
+            if (bone != lastBone) {
+                lastBone = bone;
+                m0 = matrices.matrix(bone, 0); m1 = matrices.matrix(bone, 1); m2 = matrices.matrix(bone, 2);
+                m4 = matrices.matrix(bone, 4); m5 = matrices.matrix(bone, 5); m6 = matrices.matrix(bone, 6);
+                m8 = matrices.matrix(bone, 8); m9 = matrices.matrix(bone, 9); m10 = matrices.matrix(bone, 10);
+                m12 = matrices.matrix(bone, 12); m13 = matrices.matrix(bone, 13); m14 = matrices.matrix(bone, 14);
+                n0 = matrices.normal(bone, 0); n1 = matrices.normal(bone, 1); n2 = matrices.normal(bone, 2);
+                n3 = matrices.normal(bone, 3); n4 = matrices.normal(bone, 4); n5 = matrices.normal(bone, 5);
+                n6 = matrices.normal(bone, 6); n7 = matrices.normal(bone, 7); n8 = matrices.normal(bone, 8);
+                boneGlowCached = boneGlow[bone];
+                boneColorCached = boneColors[bone];
             }
-            double length=Math.hypot(Math.hypot(direction[0],direction[1]),direction[2]);
+            int src=input*3, dst=output*3;
+            double spx = sourcePositions[src], spy = sourcePositions[src+1], spz = sourcePositions[src+2];
+            double snx = sourceNormals[src], sny = sourceNormals[src+1], snz = sourceNormals[src+2];
+            positions[dst]   = finite(m12 + (double)m0*spx + (double)m4*spy + (double)m8*spz);
+            positions[dst+1] = finite(m13 + (double)m1*spx + (double)m5*spy + (double)m9*spz);
+            positions[dst+2] = finite(m14 + (double)m2*spx + (double)m6*spy + (double)m10*spz);
+            double d0 = (double)n0*snx + (double)n3*sny + (double)n6*snz;
+            double d1 = (double)n1*snx + (double)n4*sny + (double)n7*snz;
+            double d2 = (double)n2*snx + (double)n5*sny + (double)n8*snz;
+            double length=Math.hypot(Math.hypot(d0,d1),d2);
             if (!Double.isFinite(length)) throw new IllegalArgumentException("Unrepresentable normal");
-            if (length != 0) for (int row=0;row<3;row++) normals[dst+row]=finite(direction[row]/length);
-            bones[output]=bone; glow[output]=boneGlow[bone];colors[output]=tint(vertexColors[input],boneColors[bone]); output++;
+            if (length != 0) {
+                normals[dst]   = finite(d0/length);
+                normals[dst+1] = finite(d1/length);
+                normals[dst+2] = finite(d2/length);
+            }
+            bones[output]=bone; glow[output]=boneGlowCached;colors[output]=tint(vertexColors[input],boneColorCached); output++;
         }
         return new VertexBatch(positions,normals,bones,glow,colors);
     }

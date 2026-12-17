@@ -91,8 +91,9 @@ public final class CodedAnimationCollection {
             context.timelinePlanner(planner);
             for(var member:nextMembers)context.retainedDeferred(member.deferred.size());
             boolean applyOneShot=true;
-            if(lastFrame==null){context.initializeHooks();pulse(0,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,true,meter);applyOneShot=false;}
-            for(int offset=advance.executedSteps()-1;offset>=0;offset--){pulse(advance.totalSteps()-offset,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,applyOneShot,meter);applyOneShot=false;}
+            boolean firstPulse = true;
+            if(lastFrame==null){context.initializeHooks();pulse(0,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,true,firstPulse,meter);applyOneShot=false;firstPulse=false;}
+            for(int offset=advance.executedSteps()-1;offset>=0;offset--){pulse(advance.totalSteps()-offset,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,applyOneShot,firstPulse,meter);applyOneShot=false;firstPulse=false;}
             var finalContext=context.overlayLifeTime(advance.totalSteps()/60.0);finalContext.afterFrameHooks();finalContext.flushDeferred();
             var snapshots=new ArrayList<CodedControllerSnapshot>(nextMembers.size());
             budget.steps(nextMembers.size());
@@ -173,10 +174,11 @@ public final class CodedAnimationCollection {
     private MolangState priorState() {
         return scope==null?scripts:new MolangState(scope.store(),scripts.physics);
     }
-    private void pulse(long step,List<CodedPlayback> candidates,MolangContext context,boolean emit,Map<String,CodedControllerCommand> commands,CodedPoseMixer candidateMixer,boolean applyOneShot,FrameMeter meter) {
+    private void pulse(long step,List<CodedPlayback> candidates,MolangContext context,boolean emit,Map<String,CodedControllerCommand> commands,CodedPoseMixer candidateMixer,boolean applyOneShot,boolean firstPulse,FrameMeter meter) {
         candidateMixer.beginPulse();
         double lifeTime = step / 60.0;
         StepTimelineDedup dedup = new StepTimelineDedup();
+        StepTimelineDedup.State dedupState = new StepTimelineDedup.State();
         context=context.overlayStep(lifeTime,1.0/60);
         context.timelineDedup(dedup);
         context.beforeStepHooks();
@@ -192,9 +194,9 @@ public final class CodedAnimationCollection {
             // The engine samples and controller graph live in the candidate playback; a failed
             // program restores its own copy and the script state savepoint, leaving every other
             // controller and the rest of this frame untouched.
-            CodedPlayback beforeMember=member.copy();
+            CodedPlayback beforeMember=firstPulse?null:member.copy();
             MolangContext.Checkpoint checkpoint=context.checkpoint();
-            StepTimelineDedup.State dedupState=dedup.save();
+            dedupState.capture(dedup);
             long memberBefore=context.budget().remainingSteps();
             long allowance=programAllowance(context.budget(),candidates.size()-index-1);
             boolean quotaOpen=false;
@@ -242,7 +244,7 @@ public final class CodedAnimationCollection {
                 controllerFailures++;
                 context.restore(checkpoint);
                 dedup.restore(dedupState);
-                candidates.set(index,beforeMember);
+                candidates.set(index,beforeMember!=null?beforeMember:members.get(index).copy());
                 quarantineUntil[index]=saturatedAdd(step,failureBackoff(index));
             } finally {
                 if (quotaOpen) context.budget().endProgramQuota();

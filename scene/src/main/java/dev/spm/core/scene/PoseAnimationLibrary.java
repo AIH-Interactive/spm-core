@@ -18,6 +18,7 @@ import java.util.TreeMap;
 
 /** Executable bounded Bedrock TRS tracks. Source pixels/degrees are normalized exactly once at sampling. */
 public final class PoseAnimationLibrary {
+    private static final float[] EMPTY_FLOATS = new float[0];
     /** Interpolation only: the historical profile changes curve tangents, not the declared Core scheduler contract. */
     public enum InterpolationProfile { CORE_NON_UNIFORM, HISTORICAL_YSM }
     enum Loop { ONCE, LOOP, HOLD }
@@ -37,8 +38,20 @@ public final class PoseAnimationLibrary {
         }
     }
     record Key(double time, Vector pre, Vector post, Interpolation mode) { }
-    record Track(List<Key> keys,InterpolationProfile profile) {
-        double endTime() { return keys.get(keys.size()-1).time; }
+    static final class Track {
+        private final Key[] keys;
+        private final double[] times;
+        private final InterpolationProfile profile;
+        Track(List<Key> keys, InterpolationProfile profile) {
+            int n = keys.size();
+            this.keys = keys.toArray(Key[]::new);
+            this.times = new double[n];
+            for (int i = 0; i < n; i++) this.times[i] = this.keys[i].time;
+            this.profile = profile;
+        }
+        List<Key> keys() { return List.of(keys); }
+        InterpolationProfile profile() { return profile; }
+        double endTime() { return times[times.length - 1]; }
         double[] value(double time, MolangContext context) {
             double[] out = new double[3];
             valueInto(time, context, new double[3], new double[3], new double[3], new double[3], out);
@@ -46,18 +59,21 @@ public final class PoseAnimationLibrary {
         }
         void valueInto(double time, MolangContext context, double[] a, double[] b, double[] p0, double[] p3, double[] result) {
             context.budget().step();
-            Key first = keys.get(0);
+            Key[] keyArr = this.keys;
+            double[] timeArr = this.times;
+            int n = keyArr.length;
+            Key first = keyArr[0];
             if (time < first.time) { first.pre.valueInto(context, result); return; }
-            int low=0, high=keys.size();
+            int low=0, high=n;
             while (low<high) {
                 context.budget().step();
                 int middle=(low+high)>>>1;
-                if (keys.get(middle).time<=time) low=middle+1; else high=middle;
+                if (timeArr[middle]<=time) low=middle+1; else high=middle;
             }
             int leftIndex=low-1;
-            Key left=keys.get(leftIndex);
-            if (left.time==time || low==keys.size()) { left.post.valueInto(context, result); return; }
-            Key right=keys.get(low);
+            Key left=keyArr[leftIndex];
+            if (left.time==time || low==n) { left.post.valueInto(context, result); return; }
+            Key right=keyArr[low];
             Interpolation mode=right.mode==Interpolation.CATMULL_ROM ? right.mode : left.mode;
             left.post.valueInto(context, a);
             if (mode==Interpolation.STEP) { result[0]=a[0]; result[1]=a[1]; result[2]=a[2]; return; }
@@ -65,15 +81,15 @@ public final class PoseAnimationLibrary {
             double t=(time-left.time)/(right.time-left.time);
             // Neighbour evaluation stays here: it charges the caller's budget exactly as before, which
             // is why the shared curve is asked only for the interpolation of already-resolved values.
-            int beforeIndex=Math.max(0,leftIndex-1), afterIndex=Math.min(keys.size()-1,low+1);
+            int beforeIndex=Math.max(0,leftIndex-1), afterIndex=Math.min(n-1,low+1);
             double[] pv0=a, pv3=b;
             double t0=left.time, t3=right.time;
             if (mode==Interpolation.CATMULL_ROM) {
-                if (beforeIndex==leftIndex) { pv0 = a; } else { keys.get(beforeIndex).post.valueInto(context, p0); pv0 = p0; }
-                if (afterIndex==low) { pv3 = b; } else { keys.get(afterIndex).pre.valueInto(context, p3); pv3 = p3; }
+                if (beforeIndex==leftIndex) { pv0 = a; } else { keyArr[beforeIndex].post.valueInto(context, p0); pv0 = p0; }
+                if (afterIndex==low) { pv3 = b; } else { keyArr[afterIndex].pre.valueInto(context, p3); pv3 = p3; }
                 double segment=right.time-left.time;
-                t0=beforeIndex==leftIndex?left.time-segment:keys.get(beforeIndex).time;
-                t3=afterIndex==low?right.time+segment:keys.get(afterIndex).time;
+                t0=beforeIndex==leftIndex?left.time-segment:timeArr[beforeIndex];
+                t3=afterIndex==low?right.time+segment:timeArr[afterIndex];
             }
             // The two Core profiles stay distinct: the historical YSM payloads were authored against
             // uniform tangents, while current sources rely on the non-uniform form.
@@ -131,7 +147,26 @@ public final class PoseAnimationLibrary {
             boolean overridePrevious) { }
     record Clip(String name, double duration, Loop loop, Scalar blendWeight, Scalar startDelay, Scalar loopDelay,
                 Scalar animTimeUpdate, boolean overridePrevious, List<BoneTracks> bones, List<Event> events,
-                int timelineInstructions) {
+                int timelineInstructions, int channelMask) {
+        Clip(String name, double duration, Loop loop, Scalar blendWeight, Scalar startDelay, Scalar loopDelay,
+             Scalar animTimeUpdate, boolean overridePrevious, List<BoneTracks> bones, List<Event> events,
+             int timelineInstructions) {
+            this(name, duration, loop, blendWeight, startDelay, loopDelay, animTimeUpdate, overridePrevious,
+                    bones, events, timelineInstructions, computeChannelMask(bones));
+        }
+        private static int computeChannelMask(List<BoneTracks> bones) {
+            int mask = 0;
+            for (int i = 0, n = bones.size(); i < n; i++) {
+                BoneTracks b = bones.get(i);
+                if (b.rotation != null) mask |= SparseSample.HAS_ROT;
+                if (b.position != null) mask |= SparseSample.HAS_POS;
+                if (b.scale != null) mask |= SparseSample.HAS_SCALE;
+            }
+            return mask;
+        }
+        boolean hasRot() { return (channelMask & SparseSample.HAS_ROT) != 0; }
+        boolean hasPos() { return (channelMask & SparseSample.HAS_POS) != 0; }
+        boolean hasScale() { return (channelMask & SparseSample.HAS_SCALE) != 0; }
         /**
          * The authored sampling time after {@code anim_time_update}, or {@code localTime} unchanged.
          *
@@ -291,46 +326,53 @@ public final class PoseAnimationLibrary {
         int kCount = bones.size();
         int[] boneIndices = new int[kCount];
         byte[] channels = new byte[kCount];
-        float[] rotations = new float[kCount * 3];
-        float[] positions = new float[kCount * 3];
-        float[] scales = new float[kCount * 3];
+        float[] rotations = clip.hasRot() ? new float[kCount * 3] : EMPTY_FLOATS;
+        float[] positions = clip.hasPos() ? new float[kCount * 3] : EMPTY_FLOATS;
+        float[] scales = clip.hasScale() ? new float[kCount * 3] : EMPTY_FLOATS;
         double[] sa = new double[3], sb = new double[3], sp0 = new double[3], sp3 = new double[3], out = new double[3];
         double radWeight = weight * (Math.PI / 180.0);
         double posWeight = weight / 16.0;
-        for (int k = 0; k < kCount; k++) {
-            context.budget().step();
-            BoneTracks bone = bones.get(k);
-            boneIndices[k] = bone.index;
-            int offset = k * 3;
-            byte ch = 0;
-            int prevScope = context.boneScope();
-            context.boneScope(bone.index);
-            try {
-                if (bone.rotation != null) {
-                    bone.rotation.valueInto(localTime, context, sa, sb, sp0, sp3, out);
-                    rotations[offset]     = representable(-out[0] * radWeight);
-                    rotations[offset + 1] = representable(-out[1] * radWeight);
-                    rotations[offset + 2] = representable( out[2] * radWeight);
-                    ch |= SparseSample.HAS_ROT;
+        ScriptBudget budget = context.budget();
+        int[] depth = budget.depthState();
+        budget.beginLease(depth);
+        try {
+            for (int k = 0; k < kCount; k++) {
+                budget.step();
+                BoneTracks bone = bones.get(k);
+                boneIndices[k] = bone.index;
+                int offset = k * 3;
+                byte ch = 0;
+                int prevScope = context.boneScope();
+                context.boneScope(bone.index);
+                try {
+                    if (bone.rotation != null) {
+                        bone.rotation.valueInto(localTime, context, sa, sb, sp0, sp3, out);
+                        rotations[offset]     = representable(-out[0] * radWeight);
+                        rotations[offset + 1] = representable(-out[1] * radWeight);
+                        rotations[offset + 2] = representable( out[2] * radWeight);
+                        ch |= SparseSample.HAS_ROT;
+                    }
+                    if (bone.position != null) {
+                        bone.position.valueInto(localTime, context, sa, sb, sp0, sp3, out);
+                        positions[offset]     = representable(-out[0] * posWeight);
+                        positions[offset + 1] = representable( out[1] * posWeight);
+                        positions[offset + 2] = representable( out[2] * posWeight);
+                        ch |= SparseSample.HAS_POS;
+                    }
+                    if (bone.scale != null) {
+                        bone.scale.valueInto(localTime, context, sa, sb, sp0, sp3, out);
+                        scales[offset]     = representable(1 + (out[0] - 1) * weight);
+                        scales[offset + 1] = representable(1 + (out[1] - 1) * weight);
+                        scales[offset + 2] = representable(1 + (out[2] - 1) * weight);
+                        ch |= SparseSample.HAS_SCALE;
+                    }
+                } finally {
+                    context.boneScope(prevScope);
                 }
-                if (bone.position != null) {
-                    bone.position.valueInto(localTime, context, sa, sb, sp0, sp3, out);
-                    positions[offset]     = representable(-out[0] * posWeight);
-                    positions[offset + 1] = representable( out[1] * posWeight);
-                    positions[offset + 2] = representable( out[2] * posWeight);
-                    ch |= SparseSample.HAS_POS;
-                }
-                if (bone.scale != null) {
-                    bone.scale.valueInto(localTime, context, sa, sb, sp0, sp3, out);
-                    scales[offset]     = representable(1 + (out[0] - 1) * weight);
-                    scales[offset + 1] = representable(1 + (out[1] - 1) * weight);
-                    scales[offset + 2] = representable(1 + (out[2] - 1) * weight);
-                    ch |= SparseSample.HAS_SCALE;
-                }
-            } finally {
-                context.boneScope(prevScope);
+                channels[k] = ch;
             }
-            channels[k] = ch;
+        } finally {
+            budget.endLease(depth);
         }
         return new SparseSample(boneIndices, channels, rotations, positions, scales);
     }
@@ -588,7 +630,10 @@ public final class PoseAnimationLibrary {
          */
         Track timeline(JsonTimeline timeline) {
             int count=timeline.keyCount();
-            TreeMap<Double,Key> sorted=new TreeMap<>();
+            List<Key> fastList = new ArrayList<>(count);
+            TreeMap<Double,Key> sorted = null;
+            double prevTime = Double.NEGATIVE_INFINITY;
+            int keyLimit = limits.maximumKeys();
             // The node records which keys differ from plain linearity; everything else is the compact
             // shorthand, whose post equals its pre and whose mode is linear. Reading the sparse table
             // by cursor keeps this linear rather than a lookup per key.
@@ -601,19 +646,41 @@ public final class PoseAnimationLibrary {
                 // one here so the same music track costs the same allowance in either shape.
                 budget.step();
                 if (!Double.isFinite(time) || time<0 || time>1_000_000) throw invalid("Invalid animation timestamp");
-                JsonValue raw;
-                if (!sparse) raw=new JsonVector3(timeline.pre(index,0),timeline.pre(index,1),timeline.pre(index,2));
-                else {
+                Key k;
+                if (!sparse) {
+                    budget.steps(5);
+                    if (++totalKeys > keyLimit) throw limit("At most " + keyLimit + " animation keys");
+                    Vector v = new Vector(
+                            new Scalar(timeline.pre(index, 0), null),
+                            new Scalar(timeline.pre(index, 1), null),
+                            new Scalar(timeline.pre(index, 2), null));
+                    k = new Key(time, v, v, Interpolation.LINEAR);
+                } else {
                     var object=new LinkedHashMap<String,JsonValue>();
                     object.put("pre",new JsonVector3(timeline.pre(index,0),timeline.pre(index,1),timeline.pre(index,2)));
                     object.put("post",new JsonVector3(timeline.sparsePost(entry,0),timeline.sparsePost(entry,1),timeline.sparsePost(entry,2)));
                     object.put("lerp_mode",new JsonString(interpolation(timeline.sparseMode(entry))));
-                    raw=new JsonObject(object);
+                    k = key(time, new JsonObject(object));
+                    entry++;
                 }
-                if (sorted.putIfAbsent(time,key(time,raw))!=null) throw invalid("Duplicate numeric keyframe time");
-                if (sparse) entry++;
+                if (sorted == null) {
+                    if (time > prevTime) {
+                        fastList.add(k);
+                        prevTime = time;
+                    } else {
+                        sorted = new TreeMap<>();
+                        for (int j = 0, m = fastList.size(); j < m; j++) {
+                            Key prev = fastList.get(j);
+                            sorted.put(prev.time, prev);
+                        }
+                        fastList = null;
+                        if (sorted.putIfAbsent(time, k) != null) throw invalid("Duplicate numeric keyframe time");
+                    }
+                } else {
+                    if (sorted.putIfAbsent(time, k) != null) throw invalid("Duplicate numeric keyframe time");
+                }
             }
-            return new Track(List.copyOf(sorted.values()),profile);
+            return new Track(sorted != null ? List.copyOf(sorted.values()) : fastList, profile);
         }
         /** The {@code lerp_mode} text the object form carries for each columnar interpolation code. */
         private static String interpolation(byte mode) {

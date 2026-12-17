@@ -109,6 +109,7 @@ final class PoseClipTimeline {
         List<MolangProgram> instructions = event.instructions();
         int n = instructions.size();
         if (n == 0) return;
+        local.varStore.cachedFrozen = null;
         ScriptBudget budget = local.budget();
         int[] depth = budget.depthState();
         budget.beginLease(depth);

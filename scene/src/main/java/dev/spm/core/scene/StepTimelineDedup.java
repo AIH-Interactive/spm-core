@@ -59,22 +59,39 @@ final class StepTimelineDedup {
 
     /** Opaque savepoint for rolling back event claims made by an abandoned program. */
     static final class State {
-        private final int invocation, size, inv0, inv1, inv2, inv3;
-        private final PoseAnimationLibrary.Event e0, e1, e2, e3;
-        private final IdentityHashMap<PoseAnimationLibrary.Event, Integer> overflow;
-        private State(StepTimelineDedup source) {
-            invocation=source.currentInvocation; size=source.inlineSize;
-            e0=source.e0; e1=source.e1; e2=source.e2; e3=source.e3;
-            inv0=source.inv0; inv1=source.inv1; inv2=source.inv2; inv3=source.inv3;
-            overflow=source.overflow==null?null:new IdentityHashMap<>(source.overflow);
+        private int invocation, size, inv0, inv1, inv2, inv3;
+        private PoseAnimationLibrary.Event e0, e1, e2, e3;
+        private IdentityHashMap<PoseAnimationLibrary.Event, Integer> overflow;
+        State() { }
+        void capture(StepTimelineDedup source) {
+            invocation = source.currentInvocation; size = source.inlineSize;
+            e0 = source.e0; e1 = source.e1; e2 = source.e2; e3 = source.e3;
+            inv0 = source.inv0; inv1 = source.inv1; inv2 = source.inv2; inv3 = source.inv3;
+            if (source.overflow == null || source.overflow.isEmpty()) {
+                if (overflow != null) overflow.clear();
+            } else {
+                if (overflow == null) overflow = new IdentityHashMap<>(source.overflow.size() * 2);
+                else overflow.clear();
+                overflow.putAll(source.overflow);
+            }
         }
     }
-    State save() { return new State(this); }
+    State save() {
+        State s = new State();
+        s.capture(this);
+        return s;
+    }
     void restore(State state) {
         if (state == null) return;
-        currentInvocation=state.invocation; inlineSize=state.size;
-        e0=state.e0; e1=state.e1; e2=state.e2; e3=state.e3;
-        inv0=state.inv0; inv1=state.inv1; inv2=state.inv2; inv3=state.inv3;
-        overflow=state.overflow==null?null:new IdentityHashMap<>(state.overflow);
+        currentInvocation = state.invocation; inlineSize = state.size;
+        e0 = state.e0; e1 = state.e1; e2 = state.e2; e3 = state.e3;
+        inv0 = state.inv0; inv1 = state.inv1; inv2 = state.inv2; inv3 = state.inv3;
+        if (state.overflow == null || state.overflow.isEmpty()) {
+            if (overflow != null) overflow.clear();
+        } else {
+            if (overflow == null) overflow = new IdentityHashMap<>(state.overflow.size() * 2);
+            else overflow.clear();
+            overflow.putAll(state.overflow);
+        }
     }
 }

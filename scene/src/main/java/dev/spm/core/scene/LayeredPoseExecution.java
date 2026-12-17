@@ -30,7 +30,9 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
         this.definition = source.definition;
         this.bindRotation = source.bindRotation;
         this.shortest = source.shortest;
-        source.playbacks.forEach((slot, playback) -> this.playbacks.put(slot, playback.copy()));
+        if (!source.playbacks.isEmpty()) {
+            source.playbacks.forEach((slot, playback) -> this.playbacks.put(slot, playback.copy()));
+        }
     }
 
     @Override
@@ -338,11 +340,16 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             int dst = used++;
             slotOfBone[bIdx] = dst;
             boneIndices[dst] = bIdx;
-            fromCh[dst] = from.channels[k];
+            byte ch = from.channels[k];
+            fromCh[dst] = ch;
             int sOff = k * 3, dOff = dst * 3;
-            fRot[dOff] = from.rotations[sOff]; fRot[dOff + 1] = from.rotations[sOff + 1]; fRot[dOff + 2] = from.rotations[sOff + 2];
-            fPos[dOff] = from.translations[sOff]; fPos[dOff + 1] = from.translations[sOff + 1]; fPos[dOff + 2] = from.translations[sOff + 2];
-            if ((from.channels[k] & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0) {
+            if ((ch & PoseAnimationLibrary.SparseSample.HAS_ROT) != 0) {
+                fRot[dOff] = from.rotations[sOff]; fRot[dOff + 1] = from.rotations[sOff + 1]; fRot[dOff + 2] = from.rotations[sOff + 2];
+            }
+            if ((ch & PoseAnimationLibrary.SparseSample.HAS_POS) != 0) {
+                fPos[dOff] = from.translations[sOff]; fPos[dOff + 1] = from.translations[sOff + 1]; fPos[dOff + 2] = from.translations[sOff + 2];
+            }
+            if ((ch & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0) {
                 fScale[dOff] = from.scales[sOff]; fScale[dOff + 1] = from.scales[sOff + 1]; fScale[dOff + 2] = from.scales[sOff + 2];
             } else {
                 fScale[dOff] = 1.0f; fScale[dOff + 1] = 1.0f; fScale[dOff + 2] = 1.0f;
@@ -359,11 +366,16 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
                 int dOff = dst * 3;
                 fScale[dOff] = 1.0f; fScale[dOff + 1] = 1.0f; fScale[dOff + 2] = 1.0f;
             }
-            targetCh[dst] = target.channels[k];
+            byte ch = target.channels[k];
+            targetCh[dst] = ch;
             int sOff = k * 3, dOff = dst * 3;
-            tRot[dOff] = target.rotations[sOff]; tRot[dOff + 1] = target.rotations[sOff + 1]; tRot[dOff + 2] = target.rotations[sOff + 2];
-            tPos[dOff] = target.translations[sOff]; tPos[dOff + 1] = target.translations[sOff + 1]; tPos[dOff + 2] = target.translations[sOff + 2];
-            if ((target.channels[k] & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0) {
+            if ((ch & PoseAnimationLibrary.SparseSample.HAS_ROT) != 0) {
+                tRot[dOff] = target.rotations[sOff]; tRot[dOff + 1] = target.rotations[sOff + 1]; tRot[dOff + 2] = target.rotations[sOff + 2];
+            }
+            if ((ch & PoseAnimationLibrary.SparseSample.HAS_POS) != 0) {
+                tPos[dOff] = target.translations[sOff]; tPos[dOff + 1] = target.translations[sOff + 1]; tPos[dOff + 2] = target.translations[sOff + 2];
+            }
+            if ((ch & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0) {
                 tScale[dOff] = target.scales[sOff]; tScale[dOff + 1] = target.scales[sOff + 1]; tScale[dOff + 2] = target.scales[sOff + 2];
             } else {
                 tScale[dOff] = 1.0f; tScale[dOff + 1] = 1.0f; tScale[dOff + 2] = 1.0f;

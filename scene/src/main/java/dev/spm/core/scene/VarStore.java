@@ -48,6 +48,8 @@ final class VarStore {
     private boolean keysShared;
     private boolean dottedShared;
     private final boolean frozen;
+    /** Cached immutable snapshot invalidated on any write to this mutable store. */
+    VarStore cachedFrozen;
     /** Identity token changed when keys are added/rehashed (used to publish steady-state SlotBinding). */
     Object layoutToken;
     /** Identity token changed ONLY when existing slot indices move (compactSlots) or on a new empty store. */
@@ -188,9 +190,11 @@ final class VarStore {
     VarStore freezeCopy() {
         if (slotCount == 0) return EMPTY;
         if (frozen) return this;
+        VarStore cached = this.cachedFrozen;
+        if (cached != null) return cached;
         this.keysShared = true;
         this.dottedShared = true;
-        return new VarStore(
+        VarStore snapshot = new VarStore(
                 this.keys,
                 this.keyHashes,
                 Arrays.copyOf(this.tags, this.slotCount),
@@ -207,6 +211,8 @@ final class VarStore {
                 true,
                 this.layoutToken,
                 this.compactToken);
+        this.cachedFrozen = snapshot;
+        return snapshot;
     }
 
     private VarStore freezeInPlace() {
@@ -252,10 +258,38 @@ final class VarStore {
      */
     void restoreFrom(VarStore savepoint) {
         if (frozen) throw new IllegalStateException("Cannot restore into a frozen variable snapshot");
+        int cap = savepoint.keys.length;
+        int copyLen = savepoint.slotCount;
+        if (savepoint.frozen) {
+            keys = savepoint.keys;
+            keyHashes = savepoint.keyHashes;
+            if (tags.length >= cap) {
+                System.arraycopy(savepoint.tags, 0, tags, 0, copyLen);
+                if (cap > copyLen) Arrays.fill(tags, copyLen, cap, TAG_EMPTY);
+                System.arraycopy(savepoint.numbers, 0, numbers, 0, copyLen);
+                System.arraycopy(savepoint.objects, 0, objects, 0, copyLen);
+                if (cap > copyLen) Arrays.fill(objects, copyLen, cap, null);
+            } else {
+                tags = Arrays.copyOf(savepoint.tags, cap);
+                numbers = Arrays.copyOf(savepoint.numbers, cap);
+                objects = Arrays.copyOf(savepoint.objects, cap);
+            }
+            table = savepoint.table;
+            slotCount = copyLen;
+            liveCount = savepoint.liveCount;
+            usedTableSlots = savepoint.usedTableSlots;
+            structCount = savepoint.structCount;
+            dottedIndex = savepoint.dottedIndex;
+            keysShared = true;
+            dottedShared = true;
+            layoutToken = savepoint.layoutToken;
+            compactToken = savepoint.compactToken;
+            cachedFrozen = savepoint;
+            return;
+        }
         VarStore source = savepoint.mutableCopy();
         keys = source.keys;
         keyHashes = source.keyHashes;
-        int cap = source.keys.length;
         tags = Arrays.copyOf(source.tags, cap);
         numbers = Arrays.copyOf(source.numbers, cap);
         objects = Arrays.copyOf(source.objects, cap);
@@ -269,6 +303,7 @@ final class VarStore {
         dottedShared = true;
         layoutToken = source.layoutToken;
         compactToken = source.compactToken;
+        cachedFrozen = null;
     }
 
     static int mixHash(String key) {
@@ -410,6 +445,7 @@ final class VarStore {
     }
 
     int setSimpleNumberSlot(String name, int hash, double value) {
+        cachedFrozen = null;
         int slot = findSlot(name, hash);
         if (slot >= 0) {
             byte prevTag = tags[slot];
@@ -437,6 +473,7 @@ final class VarStore {
     }
 
     int setSimpleValueSlot(String name, int hash, MolangValue value, ScriptBudget budget) {
+        cachedFrozen = null;
         if (value instanceof MolangValue.NumberValue nv) {
             return setSimpleNumberSlot(name, hash, nv.value());
         }
@@ -470,6 +507,7 @@ final class VarStore {
 
     int set2NumberSlot(String fullName, int fullHash, String parent, int parentHash, String child,
                        double value, int[] depth, MolangContext context) {
+        cachedFrozen = null;
         if (structCount > 0) {
             int pSlot = findSlot(parent, parentHash);
             if (pSlot >= 0 && tags[pSlot] == TAG_OBJECT && objects[pSlot] instanceof MolangValue.StructValue owner) {
@@ -507,6 +545,7 @@ final class VarStore {
 
     int set2ValueSlot(String fullName, int fullHash, String parent, int parentHash, String child,
                       MolangValue value, int[] depth, MolangContext context) {
+        cachedFrozen = null;
         if (value instanceof MolangValue.NumberValue nv) {
             return set2NumberSlot(fullName, fullHash, parent, parentHash, child, nv.value(), depth, context);
         }
@@ -550,6 +589,7 @@ final class VarStore {
     }
 
     void setDottedValue(String name, MolangValue value, MolangContext context) {
+        cachedFrozen = null;
         if (structCount > 0) {
             for (int dot = name.lastIndexOf('.'); dot >= 0; dot = name.lastIndexOf('.', dot - 1)) {
                 String prefix = name.substring(0, dot);
@@ -652,6 +692,7 @@ final class VarStore {
     }
 
     private void removeKey(String key, int hash, boolean hasDot) {
+        cachedFrozen = null;
         int slot = findSlot(key, hash);
         if (slot < 0 || tags[slot] == TAG_EMPTY) return;
         if (tags[slot] == TAG_OBJECT && objects[slot] instanceof MolangValue.StructValue) {
@@ -667,6 +708,7 @@ final class VarStore {
     }
 
     private void removeDottedChildren(String prefix, ScriptBudget budget) {
+        cachedFrozen = null;
         if (dottedIndex == null || !dottedIndex.hasPrefix(prefix)) return;
         unshareDotted();
         Set<String> children = dottedIndex.removePrefix(prefix);

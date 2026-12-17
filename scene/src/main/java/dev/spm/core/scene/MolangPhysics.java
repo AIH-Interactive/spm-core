@@ -6,7 +6,7 @@ import java.util.Objects;
 
 /** Owner-confined filters; the frame clock advances before scripts supply the next inputs. */
 final class MolangPhysics {
-    private final Map<String, Filter> filters = new LinkedHashMap<>();
+    private Map<String, Filter> filters;
     private double lastSeconds;
     private boolean hasClock;
 
@@ -14,14 +14,23 @@ final class MolangPhysics {
         var result = new MolangPhysics();
         result.lastSeconds = lastSeconds;
         result.hasClock = hasClock;
-        filters.forEach((key, value) -> result.filters.put(key, value.copy()));
+        if (filters != null && !filters.isEmpty()) {
+            var copy = new LinkedHashMap<String, Filter>(Math.max(8, filters.size() * 2));
+            filters.forEach((key, value) -> copy.put(key, value.copy()));
+            result.filters = copy;
+        }
         return result;
     }
 
     /** Restores this live owner-confined physics state from a private savepoint. */
     void restoreFrom(MolangPhysics snapshot) {
-        filters.clear();
-        snapshot.filters.forEach((key, value) -> filters.put(key, value.copy()));
+        if (snapshot.filters == null || snapshot.filters.isEmpty()) {
+            if (filters != null) filters.clear();
+        } else {
+            if (filters == null) filters = new LinkedHashMap<>(Math.max(8, snapshot.filters.size() * 2));
+            else filters.clear();
+            snapshot.filters.forEach((key, value) -> filters.put(key, value.copy()));
+        }
         lastSeconds = snapshot.lastSeconds;
         hasClock = snapshot.hasClock;
     }
@@ -31,17 +40,17 @@ final class MolangPhysics {
         if (seconds < 0 || (hasClock && seconds < lastSeconds))
             throw invalid("Physics time must be nonnegative and monotonic");
         if (hasClock && seconds == lastSeconds) return;
-        if (hasClock && lastSeconds > 0) {
+        if (hasClock && lastSeconds > 0 && filters != null && !filters.isEmpty()) {
             double elapsed = finite(seconds - lastSeconds);
             // Commit a complete step only after every filter and budget check succeeds.
-            var next = new LinkedHashMap<String, Filter>();
+            var next = new LinkedHashMap<String, Filter>(Math.max(8, filters.size() * 2));
             for (var entry : filters.entrySet()) {
                 budget.step();
                 var filter = entry.getValue().copy();
                 filter.advance(elapsed, budget);
                 next.put(entry.getKey(), filter);
             }
-            filters.clear(); filters.putAll(next);
+            filters = next;
         }
         lastSeconds = seconds;
         hasClock = true;
@@ -69,10 +78,11 @@ final class MolangPhysics {
             throw new MolangException(MolangException.Reason.CAPACITY, "Physics key too long");
         if (key.isEmpty()) return 0;
         finite(input); finite(a); finite(b); finite(c);
-        var old = filters.get(key);
+        var old = filters == null ? null : filters.get(key);
         boolean type = old == null ? second : old.second;
         if (!type && a <= 0) throw invalid("Physics response must be positive");
         if (old == null) {
+            if (filters == null) filters = new LinkedHashMap<>(8);
             if (filters.size() >= 4096)
                 throw new MolangException(MolangException.Reason.CAPACITY, "Physics filter capacity exhausted");
             old = new Filter(type);

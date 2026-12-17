@@ -6,6 +6,7 @@ import java.util.List;
 
 /** Candidate-owned ordered coded channels plus the model's three-tick undriven-channel reset. */
 final class CodedPoseMixer {
+    private final BonePose bindPose;
     private final int boneCount;
     private final float[] bindRot;
     private final float[] bindPos;
@@ -22,7 +23,12 @@ final class CodedPoseMixer {
     private final boolean[] active;
     private final long[] lastDriven;
     private final float[][] anchors;
+    private boolean[] drivenScratch;
+    private int[] frameDriven;
+    private int[] trackedSlots;
+    private int trackedCount;
     CodedPoseMixer(BonePose bind) {
+        this.bindPose=bind;
         this.boneCount=bind.boneCount();
         this.bindRot=bind.rotations();
         this.bindPos=bind.translations();
@@ -35,8 +41,11 @@ final class CodedPoseMixer {
         poseRot=bindRot;posePos=bindPos;poseScale=bindScale;
         active=new boolean[boneCount*3];lastDriven=new long[active.length];Arrays.fill(lastDriven,-1);
         anchors=new float[][]{bindRot.clone(),bindPos.clone(),bindScale.clone()};
+        trackedSlots=new int[Math.min(active.length, 64)];
+        trackedCount=0;
     }
     private CodedPoseMixer(CodedPoseMixer other) {
+        bindPose=other.bindPose;
         boneCount=other.boneCount;
         bindRot=other.bindRot;bindPos=other.bindPos;bindScale=other.bindScale;
         bindOwnHidden=other.bindOwnHidden;bindChildrenHidden=other.bindChildrenHidden;
@@ -44,6 +53,8 @@ final class CodedPoseMixer {
         pose=other.pose;poseRot=other.poseRot;posePos=other.posePos;poseScale=other.poseScale;
         active=other.active.clone();lastDriven=other.lastDriven.clone();
         anchors=new float[][]{other.anchors[0].clone(),other.anchors[1].clone(),other.anchors[2].clone()};
+        trackedCount=other.trackedCount;
+        trackedSlots=Arrays.copyOf(other.trackedSlots, Math.max(Math.min(active.length, 64), trackedCount));
     }
     CodedPoseMixer copy(){return new CodedPoseMixer(this);}
     BonePose pose(){return pose;}
@@ -63,10 +74,32 @@ final class CodedPoseMixer {
     }
     void mix(List<CodedPlayback> members,long step,ScriptBudget budget) {
         cachedRelativeAnchor = null;
+        boolean hasContrib = false;
+        for (int m = 0, mc = members.size(); m < mc; m++) {
+            if (members.get(m).contributing) { hasContrib = true; break; }
+        }
+        if (!hasContrib && trackedCount == 0) {
+            budget.step();
+            poseRot = bindRot;
+            posePos = bindPos;
+            poseScale = bindScale;
+            pose = bindPose;
+            return;
+        }
         float[] targetRot = bindRot.clone();
         float[] targetPos = bindPos.clone();
         float[] targetScale = bindScale.clone();
-        boolean[] driven = new boolean[active.length];
+        boolean[] driven = this.drivenScratch;
+        if (driven == null) {
+            driven = new boolean[active.length];
+            this.drivenScratch = driven;
+        }
+        int[] frameDriven = this.frameDriven;
+        if (frameDriven == null) {
+            frameDriven = new int[Math.min(active.length, 64)];
+            this.frameDriven = frameDriven;
+        }
+        int frameDrivenCount = 0;
         float[] fullScratch = null;
         float[] lowerScratch = null;
         for (int m = 0, mc = members.size(); m < mc; m++) {
@@ -93,21 +126,23 @@ final class CodedPoseMixer {
                         int kOff = k * 3;
                         byte ch = chs[k];
                         if ((ch & PoseAnimationLibrary.SparseSample.HAS_ROT) != 0) {
-                            driven[offset] = true;
+                            if (!driven[offset]) { driven[offset] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = offset; }
                             float[] base = additive ? targetRot : bindRot;
                             targetRot[offset]     = PoseAnimationLibrary.representable(base[offset]     + mRot[kOff]);
                             targetRot[offset + 1] = PoseAnimationLibrary.representable(base[offset + 1] + mRot[kOff + 1]);
                             targetRot[offset + 2] = PoseAnimationLibrary.representable(base[offset + 2] + mRot[kOff + 2]);
                         }
                         if ((ch & PoseAnimationLibrary.SparseSample.HAS_POS) != 0) {
-                            driven[offset + 1] = true;
+                            int ps = offset + 1;
+                            if (!driven[ps]) { driven[ps] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ps; }
                             // Legacy YSM deprecatedMode (parallel_*) is rotation-only additive; position always overwrites.
                             targetPos[offset]     = PoseAnimationLibrary.representable(bindPos[offset]     + mPos[kOff]);
                             targetPos[offset + 1] = PoseAnimationLibrary.representable(bindPos[offset + 1] + mPos[kOff + 1]);
                             targetPos[offset + 2] = PoseAnimationLibrary.representable(bindPos[offset + 2] + mPos[kOff + 2]);
                         }
                         if ((ch & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0) {
-                            driven[offset + 2] = true;
+                            int ss = offset + 2;
+                            if (!driven[ss]) { driven[ss] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ss; }
                             // Legacy YSM deprecatedMode (parallel_*) is rotation-only additive; scale always overwrites
                             // so parallel clips can unhide (scale 1) bones hidden (scale 0) by pre_parallel clips.
                             targetScale[offset]     = PoseAnimationLibrary.representable(bindScale[offset]     * mScale[kOff]);
@@ -126,7 +161,7 @@ final class CodedPoseMixer {
                         int kOff = k * 3;
                         byte ch = chs[k];
                         if ((ch & PoseAnimationLibrary.SparseSample.HAS_ROT) != 0) {
-                            driven[offset] = true;
+                            if (!driven[offset]) { driven[offset] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = offset; }
                             float[] base = additive ? targetRot : bindRot;
                             for (int axis = 0; axis < 3; axis++) {
                                 fullScratch[axis] = PoseAnimationLibrary.representable(base[offset + axis] + mRot[kOff + axis]);
@@ -138,14 +173,16 @@ final class CodedPoseMixer {
                             targetRot[offset + 2] = fullScratch[2];
                         }
                         if ((ch & PoseAnimationLibrary.SparseSample.HAS_POS) != 0) {
-                            driven[offset + 1] = true;
+                            int ps = offset + 1;
+                            if (!driven[ps]) { driven[ps] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ps; }
                             for (int axis = 0; axis < 3; axis++) {
                                 float full = PoseAnimationLibrary.representable(bindPos[offset + axis] + mPos[kOff + axis]);
                                 targetPos[offset + axis] = PoseAnimationLibrary.representable(full * oneMinusEnd + targetPos[offset + axis] * endProg);
                             }
                         }
                         if ((ch & PoseAnimationLibrary.SparseSample.HAS_SCALE) != 0) {
-                            driven[offset + 2] = true;
+                            int ss = offset + 2;
+                            if (!driven[ss]) { driven[ss] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ss; }
                             for (int axis = 0; axis < 3; axis++) {
                                 float full = PoseAnimationLibrary.representable(bindScale[offset + axis] * mScale[kOff + axis]);
                                 targetScale[offset + axis] = PoseAnimationLibrary.representable(full * oneMinusEnd + targetScale[offset + axis] * endProg);
@@ -163,20 +200,22 @@ final class CodedPoseMixer {
                 for (int bone = 0; bone < boneCount; bone++) {
                     int offset = bone * 3;
                     if (mask[offset]) {
-                        driven[offset] = true;
+                        if (!driven[offset]) { driven[offset] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = offset; }
                         float[] base = additive ? targetRot : bindRot;
                         targetRot[offset]     = PoseAnimationLibrary.representable(base[offset]     + mRot[offset]);
                         targetRot[offset + 1] = PoseAnimationLibrary.representable(base[offset + 1] + mRot[offset + 1]);
                         targetRot[offset + 2] = PoseAnimationLibrary.representable(base[offset + 2] + mRot[offset + 2]);
                     }
                     if (mask[offset + 1]) {
-                        driven[offset + 1] = true;
+                        int ps = offset + 1;
+                        if (!driven[ps]) { driven[ps] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ps; }
                         targetPos[offset]     = PoseAnimationLibrary.representable(bindPos[offset]     + mPos[offset]);
                         targetPos[offset + 1] = PoseAnimationLibrary.representable(bindPos[offset + 1] + mPos[offset + 1]);
                         targetPos[offset + 2] = PoseAnimationLibrary.representable(bindPos[offset + 2] + mPos[offset + 2]);
                     }
                     if (mask[offset + 2]) {
-                        driven[offset + 2] = true;
+                        int ss = offset + 2;
+                        if (!driven[ss]) { driven[ss] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ss; }
                         targetScale[offset]     = PoseAnimationLibrary.representable(bindScale[offset]     * mScale[offset]);
                         targetScale[offset + 1] = PoseAnimationLibrary.representable(bindScale[offset + 1] * mScale[offset + 1]);
                         targetScale[offset + 2] = PoseAnimationLibrary.representable(bindScale[offset + 2] * mScale[offset + 2]);
@@ -191,7 +230,7 @@ final class CodedPoseMixer {
                 for (int bone = 0; bone < boneCount; bone++) {
                     int offset = bone * 3;
                     if (mask[offset]) {
-                        driven[offset] = true;
+                        if (!driven[offset]) { driven[offset] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = offset; }
                         float[] base = additive ? targetRot : bindRot;
                         for (int axis = 0; axis < 3; axis++) {
                             int i = offset + axis;
@@ -204,7 +243,8 @@ final class CodedPoseMixer {
                         targetRot[offset + 2] = fullScratch[2];
                     }
                     if (mask[offset + 1]) {
-                        driven[offset + 1] = true;
+                        int ps = offset + 1;
+                        if (!driven[ps]) { driven[ps] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ps; }
                         for (int axis = 0; axis < 3; axis++) {
                             int i = offset + axis;
                             float full = PoseAnimationLibrary.representable(bindPos[i] + mPos[i]);
@@ -212,7 +252,8 @@ final class CodedPoseMixer {
                         }
                     }
                     if (mask[offset + 2]) {
-                        driven[offset + 2] = true;
+                        int ss = offset + 2;
+                        if (!driven[ss]) { driven[ss] = true; if (frameDrivenCount == frameDriven.length) frameDriven = this.frameDriven = Arrays.copyOf(frameDriven, frameDriven.length * 2); frameDriven[frameDrivenCount++] = ss; }
                         for (int axis = 0; axis < 3; axis++) {
                             int i = offset + axis;
                             float full = PoseAnimationLibrary.representable(bindScale[i] * mScale[i]);
@@ -230,24 +271,51 @@ final class CodedPoseMixer {
         // real 6.9k-bone / 50-layer models exhaust ScriptBudget on every frame, which discarded the
         // whole pose ("keeping last valid pose") and froze their animation.
         budget.step();
-        for (int bone = 0; bone < boneCount; bone++) {
-            int offset = bone * 3;
-            for (int channel = 0; channel < 3; channel++) {
-                int slot = offset + channel;
-                if (driven[slot]) { active[slot] = true; lastDriven[slot] = step; continue; }
-                if (active[slot]) { System.arraycopy(previous[channel], offset, anchors[channel], offset, 3); active[slot] = false; }
-                if (lastDriven[slot] < 0) continue;
-                double progress = Math.min(1, (step - lastDriven[slot]) / 9.0);
-                if (channel == 0) PoseRotation.blend(anchors[channel], neutral[channel], offset, progress, target[channel]);
-                else {
-                    double oneMinus = 1 - progress;
-                    for (int axis = 0; axis < 3; axis++) {
-                        int i = offset + axis;
-                        target[channel][i] = PoseAnimationLibrary.representable(anchors[channel][i] * oneMinus + neutral[channel][i] * progress);
-                    }
+        for (int i = 0; i < frameDrivenCount; i++) {
+            int slot = frameDriven[i];
+            if (!active[slot] && lastDriven[slot] < 0) {
+                if (trackedCount == trackedSlots.length) {
+                    trackedSlots = Arrays.copyOf(trackedSlots, trackedSlots.length * 2);
                 }
-                if (progress >= 1) lastDriven[slot] = -1;
+                trackedSlots[trackedCount++] = slot;
             }
+            active[slot] = true;
+            lastDriven[slot] = step;
+        }
+        for (int i = 0; i < trackedCount; ) {
+            int slot = trackedSlots[i];
+            if (driven[slot]) {
+                i++;
+                continue;
+            }
+            int channel = slot % 3;
+            int offset = slot - channel;
+            if (active[slot]) {
+                System.arraycopy(previous[channel], offset, anchors[channel], offset, 3);
+                active[slot] = false;
+            }
+            if (lastDriven[slot] < 0) {
+                trackedSlots[i] = trackedSlots[--trackedCount];
+                continue;
+            }
+            double progress = Math.min(1, (step - lastDriven[slot]) / 9.0);
+            if (channel == 0) PoseRotation.blend(anchors[channel], neutral[channel], offset, progress, target[channel]);
+            else {
+                double oneMinus = 1 - progress;
+                for (int axis = 0; axis < 3; axis++) {
+                    int idx = offset + axis;
+                    target[channel][idx] = PoseAnimationLibrary.representable(anchors[channel][idx] * oneMinus + neutral[channel][idx] * progress);
+                }
+            }
+            if (progress >= 1) {
+                lastDriven[slot] = -1;
+                trackedSlots[i] = trackedSlots[--trackedCount];
+            } else {
+                i++;
+            }
+        }
+        for (int i = 0; i < frameDrivenCount; i++) {
+            driven[frameDriven[i]] = false;
         }
         poseRot = targetRot;
         posePos = targetPos;

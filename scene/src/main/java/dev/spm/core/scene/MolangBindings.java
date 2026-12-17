@@ -101,12 +101,12 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
     }
     public MolangBindings {
         if(values.size()+calls.size()+dynamicCalls.size()>4096) throw new IllegalArgumentException("At most 4096 Host bindings");
-        Map<String,MolangValue> normalized=new HashMap<>();
+        Map<String,MolangValue> normalized=new HashMap<>(Math.max(8, values.size() * 2));
         values.forEach((key,value)-> {
             if(normalized.putIfAbsent(normalize(key),Objects.requireNonNull(value))!=null)
                 throw new IllegalArgumentException("Duplicate Host binding: "+key);
         });
-        Map<String,Provider> providers=new HashMap<>();
+        Map<String,Provider> providers=new HashMap<>(Math.max(8, dynamicCalls.size() * 2));
         dynamicCalls.forEach((key,provider)-> {
             if(providers.putIfAbsent(normalize(key),Objects.requireNonNull(provider))!=null)
                 throw new IllegalArgumentException("Duplicate Host binding: "+key);
@@ -182,7 +182,7 @@ public record MolangBindings(Map<String,MolangValue> values, Map<Call,MolangValu
             }
             Map<String, Map<String, MolangValue>> textMap = Map.of();
             if (byText != null) {
-                HashMap<String, Map<String, MolangValue>> frozen = new HashMap<>(byText.size() * 2);
+                HashMap<String, Map<String, MolangValue>> frozen = new HashMap<>(Math.max(8, byText.size() * 2));
                 byText.forEach(frozen::put);
                 textMap = frozen;
             }
