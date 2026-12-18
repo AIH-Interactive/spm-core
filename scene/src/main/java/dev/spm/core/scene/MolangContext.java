@@ -754,6 +754,7 @@ public final class MolangContext {
         return program;
     }
     MolangProgram findFunction(String name) { return functions.get(name); }
+    Map<String, MolangProgram> functions() { return functions; }
     static Map<String, Double> numericCopy(Map<String, Double> source) {
         Objects.requireNonNull(source);
         if (source.isEmpty()) return new HashMap<>(0);

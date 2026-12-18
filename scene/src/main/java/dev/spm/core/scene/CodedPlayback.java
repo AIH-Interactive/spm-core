@@ -218,7 +218,7 @@ final class CodedPlayback implements CodedControl {
             if(schedule!=null){schedule.advance(running,step,context,pending,collectPending);localTime=schedule.localTime();}
             else if(clip.loop()==PoseAnimationLibrary.Loop.LOOP&&Double.isFinite(clip.duration())&&clip.duration()>0) {
                 TimelineBudget.Planner planner=context.timelinePlanner();
-                boolean pure=planner!=null && planner.purePhysics(clip);
+                boolean pure=planner!=null && planner.purePhysics(clip,context.functions());
                 long measuredBefore=context.budget().remainingSteps();
                 boolean measuredExecuted=false;
                 try {

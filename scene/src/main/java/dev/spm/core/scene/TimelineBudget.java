@@ -130,9 +130,13 @@ public final class TimelineBudget {
         private final IdentityHashMap<PoseAnimationLibrary.Clip, Boolean> purity = new IdentityHashMap<>();
 
         boolean purePhysics(PoseAnimationLibrary.Clip clip) {
+            return purePhysics(clip, Map.of());
+        }
+
+        boolean purePhysics(PoseAnimationLibrary.Clip clip, Map<String, MolangProgram> functions) {
             Boolean cached = purity.get(clip);
             if (cached == null) {
-                cached = TimelinePurity.isPurePhysics(clip);
+                cached = TimelinePurity.isPurePhysics(clip, functions);
                 purity.put(clip, cached);
             }
             return cached;

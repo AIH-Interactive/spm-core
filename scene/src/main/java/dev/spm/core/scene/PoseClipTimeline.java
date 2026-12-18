@@ -29,7 +29,7 @@ final class PoseClipTimeline {
         List<PoseAnimationLibrary.Event> events=clip.events();
         TimelineBudget.Planner planner=context.timelinePlanner();
         if(planner==null) { appendMeasured(clip,start,end,initial,step,context,effects,null,false); return; }
-        boolean pure=planner.purePhysics(clip);
+        boolean pure=planner.purePhysics(clip,context.functions());
         long before=context.budget().remainingSteps();
         boolean executed=false;
         try {
