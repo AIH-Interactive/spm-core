@@ -1,6 +1,7 @@
 package dev.spm.core.format.mxc;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -15,12 +16,24 @@ final class MxcProgramTranslator {
             Map.entry("LT","<"), Map.entry("LTE","<="), Map.entry("GT",">"), Map.entry("GTE",">="),
             Map.entry("ADD","+"), Map.entry("SUB","-"), Map.entry("MUL","*"), Map.entry("DIV","/"));
 
-    private int remaining = 1024;
+    private static final int MAX_BYTECODE_BYTES = 1_048_576;
+    private static final int MAX_SOURCE_CHARS = 1_048_576;
+    private static final int MAX_AST_NODES = 131_072;
+    private static final Map<String,String> MATH_OPS = Map.ofEntries(
+            Map.entry("ABS","math.abs"), Map.entry("CLAMP","math.clamp"),
+            Map.entry("COS_DEGREES","math.cos"), Map.entry("EXP","math.exp"),
+            Map.entry("FLOOR","math.floor"), Map.entry("LERP","math.lerp"),
+            Map.entry("MAX","math.max"), Map.entry("WRAP_DEGREES","math.min_angle"),
+            Map.entry("MIN","math.min"), Map.entry("REMAINDER","math.mod"),
+            Map.entry("POW","math.pow"), Map.entry("ROUND","math.round"),
+            Map.entry("SIN_DEGREES","math.sin"), Map.entry("SQRT","math.sqrt"));
+
+    private int remaining = MAX_AST_NODES;
     private final StringBuilder out = new StringBuilder();
 
     static String translate(byte[] bytes) {
         if (bytes == null || bytes.length == 0) throw bad("empty bytecode");
-        if (bytes.length > 65536) throw bad("bytecode limit");
+        if (bytes.length > MAX_BYTECODE_BYTES) throw bad("bytecode limit");
         try {
             var codec = Class.forName(API+"PortableProgramCodecs").getMethod("v1").invoke(null);
             var program = Class.forName(API+"PortableProgramCodec").getMethod("decode",int.class,byte[].class)
@@ -39,9 +52,22 @@ final class MxcProgramTranslator {
 
     static String render(List<?> roots) throws ReflectiveOperationException {
         if (roots.isEmpty()) throw bad("empty program");
+        var nonUnset = new ArrayList<Object>(roots.size());
+        for (Object root : roots) {
+            if (!isUnset(root)) {
+                nonUnset.add(root);
+            }
+        }
+        if (nonUnset.isEmpty()) {
+            return "0";
+        }
         var writer = new MxcProgramTranslator();
-        writer.sequence(roots,0,";");
+        writer.sequence(nonUnset,0,";");
         return writer.out.toString();
+    }
+
+    private static boolean isUnset(Object node) {
+        return node != null && node.getClass().getSimpleName().equals("Unset");
     }
 
     private static IllegalArgumentException bad(String reason) { return new IllegalArgumentException(reason); }
@@ -109,7 +135,7 @@ final class MxcProgramTranslator {
                 out.append('?');
                 node(get(n,"ifTrue"),depth+1);
                 Object other = get(n,"ifFalse");
-                if (!other.getClass().getSimpleName().equals("Unset")) {
+                if (!isUnset(other)) {
                     out.append(':');
                     node(other,depth+1);
                 }
@@ -117,12 +143,69 @@ final class MxcProgramTranslator {
             }
             case "Block" -> {
                 out.append('{');
-                sequence((List<?>)get(n,"children"),depth+1,";");
+                var nonUnset = new ArrayList<Object>();
+                for (var child : (List<?>) get(n, "children")) {
+                    if (!isUnset(child)) nonUnset.add(child);
+                }
+                if (nonUnset.isEmpty()) out.append('0');
+                else sequence(nonUnset, depth + 1, ";");
                 out.append('}');
+            }
+            case "Loop" -> {
+                out.append("loop(");
+                node(get(n,"count"),depth+1);
+                out.append(',');
+                node(get(n,"body"),depth+1);
+                out.append(')');
+            }
+            case "ForEach" -> {
+                Object local = get(n,"local");
+                String localName = name(get(local,"name").toString());
+                out.append("for_each(t.").append(localName).append(',');
+                node(get(n,"iterable"),depth+1);
+                out.append(',');
+                node(get(n,"body"),depth+1);
+                out.append(')');
+            }
+            case "Index" -> {
+                Object target = get(n,"target");
+                if (!isArgsLocal(target)) throw bad("unsupported index target");
+                out.append("args[");
+                node(get(n,"index"),depth+1);
+                out.append(']');
+            }
+            case "Math" -> {
+                String fn = MATH_OPS.get(get(n,"operator").toString());
+                if (fn == null) throw bad("unsupported math");
+                out.append(fn).append('(');
+                sequence((List<?>)get(n,"arguments"),depth+1,",");
+                out.append(')');
+            }
+            case "Control" -> {
+                String op = get(n,"operator").toString();
+                switch (op) {
+                    case "RETURN" -> {
+                        out.append("return ");
+                        var opt = (java.util.Optional<?>) get(n,"value");
+                        if (opt.isPresent() && !isUnset(opt.get())) node(opt.get(),depth+1);
+                        else out.append('0');
+                    }
+                    case "BREAK" -> out.append("break");
+                    case "CONTINUE" -> out.append("continue");
+                    default -> throw bad("unsupported control");
+                }
             }
             default -> throw bad("unsupported node "+kind);
         }
-        if (out.length()>65536) throw bad("source limit");
+        if (out.length()>MAX_SOURCE_CHARS) throw bad("source limit");
+    }
+
+    private static boolean isArgsLocal(Object target) throws ReflectiveOperationException {
+        if (!target.getClass().getSimpleName().equals("Symbol")) return false;
+        Object ref = get(target,"ref");
+        return "LOCAL".equals(get(ref,"domain").toString())
+                && "args".equals(get(ref,"name").toString())
+                && "READ".equals(get(target,"accessForm").toString());
     }
 
     private void symbol(Object n,int depth) throws ReflectiveOperationException {
@@ -146,8 +229,14 @@ final class MxcProgramTranslator {
                 int colon = key.indexOf(':');
                 if (colon<1) throw bad("missing namespace");
                 String prefix = key.substring(0,colon);
-                if (!List.of("query","ctrl","ysm","tlm","math").contains(prefix)) throw bad("unsupported namespace");
-                out.append(prefix).append('.').append(name(key.substring(colon+1)));
+                String member = name(key.substring(colon+1));
+                if ("global".equals(prefix)) {
+                    if (invoke) throw bad("global invocation");
+                    out.append("0.0");
+                } else {
+                    if (!List.of("query","ctrl","ysm","tlm","math").contains(prefix)) throw bad("unsupported namespace");
+                    out.append(prefix).append('.').append(member);
+                }
             }
             default -> throw bad("unknown symbol domain");
         }

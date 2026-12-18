@@ -2,7 +2,12 @@ package dev.spm.core.format.mxc;
 
 import dev.spm.core.api.CancellationToken;
 import dev.spm.core.api.DecodePolicy;
+import dev.spm.core.api.FormatHint;
+import dev.spm.core.api.ImportDiagnostic;
+import dev.spm.core.api.ImportRequest;
+import dev.spm.core.api.ModelSource;
 import dev.spm.core.api.ResourceBudget;
+import dev.spm.core.api.ResourceKey;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -44,6 +49,31 @@ class RealMxcCorpusTest {
                 assertEquals(bytes.length, budget.used(), "retained source bytes stay charged: " + file);
             }
             assertEquals(0, budget.used(), "all budget credits released: " + file);
+        }
+    }
+
+    @Test void zeroProgramTranslationFailuresWhenDecoderIsOnClasspath() throws Exception {
+        try {
+            Class.forName("dev.semaweave.program.PortableProgramCodecs");
+        } catch (ClassNotFoundException absent) {
+            return;
+        }
+        List<Path> files;
+        try (var stream = Files.list(Path.of(System.getProperty("spm.mxc.corpus")))) {
+            files = stream.filter(path -> path.getFileName().toString().endsWith(".mxc")).sorted().toList();
+        }
+        var adapter = new MxcModelAdapter();
+        for (Path file : files) {
+            byte[] bytes = Files.readAllBytes(file);
+            try (var result = adapter.importModel(new ImportRequest(
+                    new ModelSource(file.getFileName().toString(), new ResourceKey(file.getFileName().toString()),
+                            k -> new java.io.ByteArrayInputStream(bytes)),
+                    FormatHint.YSM_V3, DecodePolicy.localModel(), new ResourceBudget(1L << 30), new CancellationToken()))) {
+                for (ImportDiagnostic diag : result.diagnostics()) {
+                    assertFalse(diag.message().contains("MXC programs lowered to zero"),
+                            () -> file.getFileName() + ": " + diag.message());
+                }
+            }
         }
     }
 }

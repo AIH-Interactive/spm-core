@@ -131,13 +131,217 @@ public final class FiguraAvatarRuntime {
             Objects.requireNonNull(kind);
             arguments = Collections.unmodifiableMap(new LinkedHashMap<>(arguments));
         }
+
+        public TypedEffect asTyped() {
+            String normalized = kind.toUpperCase(Locale.ROOT);
+            return switch (normalized) {
+                case "SOUND" -> new TypedEffect.Sound(
+                        str("id", ""), num("x", 0.0), num("y", 0.0), num("z", 0.0),
+                        (float) num("volume", 1.0), (float) num("pitch", 1.0));
+                case "STOP_SOUND" -> new TypedEffect.StopSound(str("id", ""));
+                case "PARTICLE" -> new TypedEffect.Particle(
+                        str("id", ""), num("x", 0.0), num("y", 0.0), num("z", 0.0));
+                case "ACTIONBAR" -> new TypedEffect.Actionbar(str("text", ""));
+                case "RENDERER" -> new TypedEffect.Renderer(
+                        arguments.containsKey("shadowRadius") ? num("shadowRadius", 0.5) : null,
+                        arguments.containsKey("renderHud") ? bool("renderHud", true) : null);
+                case "PING" -> new TypedEffect.Ping(str("name", ""), (int) num("argCount", 0.0));
+                default -> new TypedEffect.Custom(kind, arguments);
+            };
+        }
+
+        private String str(String key, String fallback) {
+            Object v = arguments.get(key);
+            return v instanceof String s ? s : fallback;
+        }
+
+        private double num(String key, double fallback) {
+            Object v = arguments.get(key);
+            return v instanceof Number n && Double.isFinite(n.doubleValue()) ? n.doubleValue() : fallback;
+        }
+
+        private boolean bool(String key, boolean fallback) {
+            Object v = arguments.get(key);
+            return v instanceof Boolean b ? b : fallback;
+        }
     }
+
+    /** Typed host-facing view of an {@link EffectCommand} (C40-7). */
+    public sealed interface TypedEffect permits TypedEffect.Sound, TypedEffect.StopSound,
+            TypedEffect.Particle, TypedEffect.Actionbar, TypedEffect.Renderer, TypedEffect.Ping, TypedEffect.Custom {
+        record Sound(String id, double x, double y, double z, float volume, float pitch) implements TypedEffect {}
+        record StopSound(String id) implements TypedEffect {}
+        record Particle(String id, double x, double y, double z) implements TypedEffect {}
+        record Actionbar(String text) implements TypedEffect {}
+        record Renderer(Double shadowRadius, Boolean renderHud) implements TypedEffect {}
+        record Ping(String name, int argCount) implements TypedEffect {}
+        record Custom(String kind, Map<String, Object> arguments) implements TypedEffect {}
+    }
+
+    public record RenderTaskSpec(
+            String id, String kind, boolean visible,
+            float[] pos, float[] rot, float[] scale,
+            String payload, int light, int overlay) {
+        public RenderTaskSpec {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(kind);
+            pos = pos.clone();
+            rot = rot.clone();
+            scale = scale.clone();
+            payload = payload == null ? "" : payload;
+        }
+    }
+
+    public record RenderPartState(
+            String modelKey, String boneName, String primaryRenderType, String parentType,
+            int colorRgba, List<RenderTaskSpec> tasks) {
+        public RenderPartState {
+            Objects.requireNonNull(modelKey);
+            Objects.requireNonNull(boneName);
+            tasks = List.copyOf(tasks);
+        }
+    }
+
+    public record NameplateState(
+            String slot, String text, boolean visible, boolean shadow, boolean outline,
+            int backgroundRgba, float[] pos, float[] scale) {
+        public NameplateState {
+            Objects.requireNonNull(slot);
+            pos = pos.clone();
+            scale = scale.clone();
+        }
+    }
+
+    public record WheelActionState(int slot, String title, String itemId, int colorRgb, boolean toggled) {}
+
+    public record ActionWheelState(String currentPageTitle, List<WheelActionState> actions) {
+        public static final ActionWheelState EMPTY = new ActionWheelState("", List.of());
+
+        public ActionWheelState {
+            currentPageTitle = currentPageTitle == null ? "" : currentPageTitle;
+            actions = List.copyOf(actions);
+        }
+    }
+
+    public record KeybindState(String name, String keyName, boolean gui, boolean pressed, boolean enabled) {}
 
     public record FiguraFrame(
             Map<String, BonePose> modelPoses,
             Map<String, VanillaPartState> vanillaOverrides,
             List<EffectCommand> effects,
-            List<String> logs) {}
+            List<String> logs,
+            Map<String, RenderPartState> renderParts,
+            Map<String, NameplateState> nameplates,
+            ActionWheelState actionWheel,
+            List<KeybindState> keybinds) {
+
+        public FiguraFrame {
+            modelPoses = Collections.unmodifiableMap(new LinkedHashMap<>(modelPoses));
+            vanillaOverrides = Collections.unmodifiableMap(new LinkedHashMap<>(vanillaOverrides));
+            effects = List.copyOf(effects);
+            logs = List.copyOf(logs);
+            renderParts = Collections.unmodifiableMap(new LinkedHashMap<>(renderParts));
+            nameplates = Collections.unmodifiableMap(new LinkedHashMap<>(nameplates));
+            actionWheel = actionWheel == null ? ActionWheelState.EMPTY : actionWheel;
+            keybinds = List.copyOf(keybinds);
+        }
+
+        public FiguraFrame(
+                Map<String, BonePose> modelPoses,
+                Map<String, VanillaPartState> vanillaOverrides,
+                List<EffectCommand> effects,
+                List<String> logs) {
+            this(modelPoses, vanillaOverrides, effects, logs, Map.of(), Map.of(), ActionWheelState.EMPTY, List.of());
+        }
+    }
+
+    private static final class MutableRenderTask {
+        final String id;
+        final String kind;
+        boolean visible = true;
+        final float[] pos = new float[3];
+        final float[] rot = new float[3];
+        final float[] scale = {1f, 1f, 1f};
+        String payload = "";
+        int light = -1;
+        int overlay = -1;
+
+        MutableRenderTask(String id, String kind) {
+            this.id = id;
+            this.kind = kind;
+        }
+
+        RenderTaskSpec snapshot() {
+            return new RenderTaskSpec(id, kind, visible, pos, rot, scale, payload, light, overlay);
+        }
+    }
+
+    private static final class MutableNameplate {
+        final String slot;
+        String text;
+        boolean visible = true;
+        boolean shadow;
+        boolean outline;
+        int backgroundRgba = 0x40000000;
+        final float[] pos = new float[3];
+        final float[] scale = {1f, 1f, 1f};
+
+        MutableNameplate(String slot) {
+            this.slot = slot;
+        }
+
+        NameplateState snapshot() {
+            return new NameplateState(slot, text, visible, shadow, outline, backgroundRgba, pos, scale);
+        }
+    }
+
+    private static final class MutableWheelAction {
+        final int slot;
+        String title = "";
+        String itemId = "minecraft:air";
+        int colorRgb = 0xFFFFFF;
+        boolean toggled;
+        LuaFunction leftClick;
+        LuaFunction rightClick;
+        LuaFunction toggleFn;
+
+        MutableWheelAction(int slot) {
+            this.slot = slot;
+        }
+
+        WheelActionState snapshot() {
+            return new WheelActionState(slot, title, itemId, colorRgb, toggled);
+        }
+    }
+
+    private static final class MutableWheelPage {
+        final String title;
+        final Map<Integer, MutableWheelAction> actions = new LinkedHashMap<>();
+
+        MutableWheelPage(String title) {
+            this.title = title;
+        }
+    }
+
+    private static final class MutableKeybind {
+        final String name;
+        String keyName;
+        final boolean gui;
+        boolean pressed;
+        boolean enabled = true;
+        LuaFunction pressFn;
+        LuaFunction releaseFn;
+
+        MutableKeybind(String name, String keyName, boolean gui) {
+            this.name = name;
+            this.keyName = keyName;
+            this.gui = gui;
+        }
+
+        KeybindState snapshot() {
+            return new KeybindState(name, keyName, gui, pressed, enabled);
+        }
+    }
 
     private static final class MutableBoneOverride {
         final float[] rotDeg = new float[3];
@@ -150,6 +354,11 @@ public final class FiguraAvatarRuntime {
         int colorRgba = 0xFFFFFFFF;
         String renderType;
         String parentType;
+        final Map<String, MutableRenderTask> tasks = new LinkedHashMap<>();
+
+        boolean hasRenderState() {
+            return renderType != null || parentType != null || colorRgba != 0xFFFFFFFF || !tasks.isEmpty();
+        }
     }
 
     private static final class ModelState {
@@ -197,15 +406,24 @@ public final class FiguraAvatarRuntime {
     private static final int COSMETIC_STATE_MAX_ENTRY_BYTES = 4096;
     private static final int COSMETIC_STATE_MAX_TOTAL_BYTES = 65536;
 
+    private static final int MAX_ACTION_WHEEL_SLOTS = 32;
+    private static final int MAX_KEYBINDS = 64;
+    private static final int MAX_RENDER_TASKS_PER_BONE = 64;
+
     private record EventEntry(LuaFunction fn, String name) {}
 
     private final LuaBudget budget;
     private final ScriptBudget animBudget;
+    private final FiguraPermissions permissions;
     private final LuaVm vm;
     private final Map<String, String> scripts;
     private final List<String> autoScripts;
     private final List<ModelState> models;
     private final Map<String, MutableVanillaPart> vanillaParts = new LinkedHashMap<>();
+    private final Map<String, MutableNameplate> nameplates = new LinkedHashMap<>();
+    private final Map<String, MutableWheelPage> wheelPages = new LinkedHashMap<>();
+    private MutableWheelPage currentWheelPage;
+    private final List<MutableKeybind> keybinds = new ArrayList<>();
     private final Map<String, List<EventEntry>> events = new LinkedHashMap<>();
     private final Map<String, LuaTable> eventProxies = new LinkedHashMap<>();
     private final Map<String, LuaValue> cosmeticState = new LinkedHashMap<>();
@@ -215,16 +433,21 @@ public final class FiguraAvatarRuntime {
     private final List<String> pendingLogs = new ArrayList<>();
     private HostSnapshot currentSnapshot;
     private boolean initialized;
+    private int particlesThisTick;
+    private int soundsThisTick;
+    private int pingsThisTick;
 
     private FiguraAvatarRuntime(
             LuaBudget budget,
             ScriptBudget animBudget,
+            FiguraPermissions permissions,
             Map<String, String> scripts,
             List<String> autoScripts,
             List<ModelState> models,
             HostSnapshot initialSnapshot) {
         this.budget = Objects.requireNonNull(budget);
         this.animBudget = Objects.requireNonNull(animBudget);
+        this.permissions = Objects.requireNonNull(permissions);
         this.scripts = Map.copyOf(scripts);
         this.autoScripts = List.copyOf(autoScripts);
         this.models = List.copyOf(models);
@@ -235,6 +458,15 @@ public final class FiguraAvatarRuntime {
 
     public static FiguraAvatarRuntime create(ImportResult imported, LuaBudget budget, HostSnapshot initialSnapshot)
             throws IOException {
+        Objects.requireNonNull(initialSnapshot);
+        return create(imported, budget, initialSnapshot, FiguraPermissions.forHost(initialSnapshot.isHost()));
+    }
+
+    public static FiguraAvatarRuntime create(
+            ImportResult imported,
+            LuaBudget budget,
+            HostSnapshot initialSnapshot,
+            FiguraPermissions permissions) throws IOException {
         Objects.requireNonNull(imported);
         Objects.requireNonNull(budget);
         Objects.requireNonNull(initialSnapshot);
@@ -277,7 +509,7 @@ public final class FiguraAvatarRuntime {
             toRun = new ArrayList<>(scripts.keySet());
         }
         var animBudget = new ScriptBudget(100_000L, 32, CancellationTokenHolder.from(budget));
-        return new FiguraAvatarRuntime(budget, animBudget, scripts, toRun, modelStates, initialSnapshot);
+        return new FiguraAvatarRuntime(budget, animBudget, permissions, scripts, toRun, modelStates, initialSnapshot);
     }
 
     private static final class CancellationTokenHolder {
@@ -301,6 +533,9 @@ public final class FiguraAvatarRuntime {
 
     public void tick(HostSnapshot snapshot) {
         if (!initialized) initialize();
+        this.particlesThisTick = 0;
+        this.soundsThisTick = 0;
+        this.pingsThisTick = 0;
         this.currentSnapshot = Objects.requireNonNull(snapshot);
         for (ModelState m : models) {
             for (ClipInstance clip : m.animations.values()) {
@@ -319,8 +554,23 @@ public final class FiguraAvatarRuntime {
         fireEvent("RENDER", renderArgs);
 
         var modelPoses = new LinkedHashMap<String, BonePose>();
+        var renderPartsSnap = new LinkedHashMap<String, RenderPartState>();
         for (ModelState m : models) {
             modelPoses.put(m.modelKey, buildBonePose(m));
+            Skeleton skel = m.document.skeleton();
+            List<String> names = skel.names();
+            for (int i = 0; i < names.size(); i++) {
+                MutableBoneOverride ov = m.boneOverrides[i];
+                if (!ov.hasRenderState()) {
+                    continue;
+                }
+                List<RenderTaskSpec> taskSpecs = permissions.allowRenderTasks() && !ov.tasks.isEmpty()
+                        ? ov.tasks.values().stream().map(MutableRenderTask::snapshot).toList()
+                        : List.of();
+                String boneName = names.get(i);
+                renderPartsSnap.put(m.modelKey + "/" + boneName,
+                        new RenderPartState(m.modelKey, boneName, ov.renderType, ov.parentType, ov.colorRgba, taskSpecs));
+            }
         }
 
         fireEvent("POST_RENDER", renderArgs);
@@ -328,12 +578,85 @@ public final class FiguraAvatarRuntime {
         var vanillaSnap = new LinkedHashMap<String, VanillaPartState>();
         vanillaParts.forEach((k, v) -> vanillaSnap.put(k, v.snapshot()));
 
+        var nameplatesSnap = new LinkedHashMap<String, NameplateState>();
+        if (permissions.allowNameplates()) {
+            nameplates.forEach((k, v) -> {
+                if (v.text != null || !v.visible || v.shadow || v.outline || v.backgroundRgba != 0x40000000) {
+                    nameplatesSnap.put(k, v.snapshot());
+                }
+            });
+        }
+
+        ActionWheelState wheelSnap = ActionWheelState.EMPTY;
+        if (permissions.allowActionWheel() && currentWheelPage != null) {
+            var actions = currentWheelPage.actions.values().stream()
+                    .map(MutableWheelAction::snapshot).toList();
+            wheelSnap = new ActionWheelState(currentWheelPage.title, actions);
+        }
+
+        List<KeybindState> keybindSnap = permissions.allowKeybinds()
+                ? keybinds.stream().map(MutableKeybind::snapshot).toList()
+                : List.of();
+
         var effectsSnap = List.copyOf(pendingEffects);
         pendingEffects.clear();
         var logsSnap = List.copyOf(pendingLogs);
         pendingLogs.clear();
         return new FiguraFrame(Collections.unmodifiableMap(modelPoses),
-                Collections.unmodifiableMap(vanillaSnap), effectsSnap, logsSnap);
+                Collections.unmodifiableMap(vanillaSnap), effectsSnap, logsSnap,
+                renderPartsSnap, nameplatesSnap, wheelSnap, keybindSnap);
+    }
+
+    public FiguraPermissions permissions() {
+        return permissions;
+    }
+
+    public void pressKey(String keyName) {
+        if (!permissions.allowKeybinds() || keyName == null) return;
+        if (!initialized) initialize();
+        for (MutableKeybind kb : keybinds) {
+            if (kb.enabled && keyName.equals(kb.keyName)) {
+                kb.pressed = true;
+                if (kb.pressFn != null) {
+                    budget.step();
+                    vm.invoke(kb.pressFn);
+                }
+            }
+        }
+        fireEvent("KEY_PRESS", LuaValue.of(keyName), LuaValue.of(1L));
+    }
+
+    public void releaseKey(String keyName) {
+        if (!permissions.allowKeybinds() || keyName == null) return;
+        if (!initialized) initialize();
+        for (MutableKeybind kb : keybinds) {
+            if (kb.enabled && keyName.equals(kb.keyName)) {
+                kb.pressed = false;
+                if (kb.releaseFn != null) {
+                    budget.step();
+                    vm.invoke(kb.releaseFn);
+                }
+            }
+        }
+        fireEvent("KEY_PRESS", LuaValue.of(keyName), LuaValue.of(0L));
+    }
+
+    public boolean triggerWheelAction(int slot, boolean rightClick) {
+        if (!permissions.allowActionWheel() || currentWheelPage == null) return false;
+        if (!initialized) initialize();
+        MutableWheelAction action = currentWheelPage.actions.get(slot);
+        if (action == null) return false;
+        if (action.toggleFn != null) {
+            action.toggled = !action.toggled;
+            budget.step();
+            vm.invoke(action.toggleFn, LuaValue.of(action.toggled));
+        }
+        LuaFunction clickFn = rightClick ? action.rightClick : action.leftClick;
+        if (clickFn != null) {
+            budget.step();
+            vm.invoke(clickFn);
+        }
+        return true;
     }
 
     public void dispatchEvent(String eventName, LuaValue... args) {
@@ -410,6 +733,7 @@ public final class FiguraAvatarRuntime {
         installVanillaModel(g);
         installCosmeticState(g);
         installPlayerWorldClientRendererSoundsParticlesPings(g);
+        installUiAndPermissionsBindings(g);
     }
 
     private void installGlobalHelpers(LuaTable g) {
@@ -748,20 +1072,105 @@ public final class FiguraAvatarRuntime {
             ov.colorRgba = (alpha << 24) | (b << 16) | (gg << 8) | r;
             return LuaValues.single(a[0]);
         }));
+        t.rawSet("getColor", LuaFunction.nativeFn("part:getColor", (v, a) -> {
+            double r = (ov.colorRgba & 0xFF) / 255.0;
+            double gg = ((ov.colorRgba >>> 8) & 0xFF) / 255.0;
+            double b = ((ov.colorRgba >>> 16) & 0xFF) / 255.0;
+            return LuaValues.single(makeVec(r, gg, b));
+        }));
         t.rawSet("setOpacity", LuaFunction.nativeFn("part:setOpacity", (v, a) -> {
             int alpha = clampByte(LuaValues.arg(a, 1).asDouble() * 255.0);
             ov.colorRgba = (alpha << 24) | (ov.colorRgba & 0x00FFFFFF);
             return LuaValues.single(a[0]);
         }));
+        t.rawSet("getOpacity", LuaFunction.nativeFn("part:getOpacity", (v, a) ->
+                LuaValues.single(LuaValue.of(((ov.colorRgba >>> 24) & 0xFF) / 255.0))));
         t.rawSet("setPrimaryRenderType", LuaFunction.nativeFn("part:setPrimaryRenderType", (v, a) -> {
             ov.renderType = LuaValues.arg(a, 1) == LuaValue.NIL ? null : LuaValues.arg(a, 1).asString();
             return LuaValues.single(a[0]);
         }));
+        t.rawSet("getPrimaryRenderType", LuaFunction.nativeFn("part:getPrimaryRenderType", (v, a) ->
+                LuaValues.single(ov.renderType == null ? LuaValue.NIL : LuaValue.of(ov.renderType))));
         t.rawSet("setParentType", LuaFunction.nativeFn("part:setParentType", (v, a) -> {
             ov.parentType = LuaValues.arg(a, 1) == LuaValue.NIL ? null : LuaValues.arg(a, 1).asString();
             return LuaValues.single(a[0]);
         }));
+        t.rawSet("getParentType", LuaFunction.nativeFn("part:getParentType", (v, a) ->
+                LuaValues.single(ov.parentType == null ? LuaValue.NIL : LuaValue.of(ov.parentType))));
+        for (String kind : List.of("Block", "Item", "Text", "Sprite")) {
+            t.rawSet("new" + kind, LuaFunction.nativeFn("part:new" + kind, (v, a) -> {
+                String id = LuaValues.arg(a, 1).asString();
+                if (!permissions.allowRenderTasks()) {
+                    return LuaValues.single(LuaValue.NIL);
+                }
+                if (!ov.tasks.containsKey(id) && ov.tasks.size() >= MAX_RENDER_TASKS_PER_BONE) {
+                    throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.MEMORY,
+                            "render task count limit exceeded for part " + name);
+                }
+                MutableRenderTask task = ov.tasks.computeIfAbsent(id, k -> new MutableRenderTask(k, kind.toUpperCase(Locale.ROOT)));
+                return LuaValues.single(buildRenderTaskProxy(ov, task));
+            }));
+        }
+        t.rawSet("getTask", LuaFunction.nativeFn("part:getTask", (v, a) -> {
+            String id = LuaValues.arg(a, 1).asString();
+            MutableRenderTask task = ov.tasks.get(id);
+            return LuaValues.single(task == null ? LuaValue.NIL : buildRenderTaskProxy(ov, task));
+        }));
+        t.rawSet("removeTask", LuaFunction.nativeFn("part:removeTask", (v, a) -> {
+            String id = LuaValues.arg(a, 1).asString();
+            ov.tasks.remove(id);
+            return LuaValues.single(a[0]);
+        }));
         return t;
+    }
+
+    private LuaTable buildRenderTaskProxy(MutableBoneOverride owner, MutableRenderTask task) {
+        LuaTable tt = new LuaTable(budget);
+        tt.rawSet("getName", LuaFunction.nativeFn("task:getName", (v, a) -> LuaValues.single(LuaValue.of(task.id))));
+        tt.rawSet("setVisible", LuaFunction.nativeFn("task:setVisible", (v, a) -> {
+            task.visible = LuaValues.arg(a, 1).isTruthy();
+            return LuaValues.single(a[0]);
+        }));
+        tt.rawSet("isVisible", LuaFunction.nativeFn("task:isVisible", (v, a) -> LuaValues.single(LuaValue.of(task.visible))));
+        tt.rawSet("setPos", LuaFunction.nativeFn("task:setPos", (v, a) -> {
+            Vec p = FiguraVectorApi.extractVec3(a, 1);
+            task.pos[0] = (float) p.x; task.pos[1] = (float) p.y; task.pos[2] = (float) p.z;
+            return LuaValues.single(a[0]);
+        }));
+        tt.rawSet("getPos", LuaFunction.nativeFn("task:getPos", (v, a) -> LuaValues.single(vecTuple(task.pos))));
+        tt.rawSet("setRot", LuaFunction.nativeFn("task:setRot", (v, a) -> {
+            Vec r = FiguraVectorApi.extractVec3(a, 1);
+            task.rot[0] = (float) r.x; task.rot[1] = (float) r.y; task.rot[2] = (float) r.z;
+            return LuaValues.single(a[0]);
+        }));
+        tt.rawSet("getRot", LuaFunction.nativeFn("task:getRot", (v, a) -> LuaValues.single(vecTuple(task.rot))));
+        tt.rawSet("setScale", LuaFunction.nativeFn("task:setScale", (v, a) -> {
+            Vec s = a.length == 2 && a[1] instanceof LuaValue.Num num
+                    ? new Vec(3, num.value(), num.value(), num.value(), 0)
+                    : FiguraVectorApi.extractVec3(a, 1);
+            task.scale[0] = (float) s.x; task.scale[1] = (float) s.y; task.scale[2] = (float) s.z;
+            return LuaValues.single(a[0]);
+        }));
+        tt.rawSet("getScale", LuaFunction.nativeFn("task:getScale", (v, a) -> LuaValues.single(vecTuple(task.scale))));
+        for (String setter : List.of("setBlock", "block", "setItem", "item", "setText", "text", "setTexture", "texture")) {
+            tt.rawSet(setter, LuaFunction.nativeFn("task:" + setter, (v, a) -> {
+                task.payload = LuaValues.arg(a, 1) == LuaValue.NIL ? "" : LuaValues.arg(a, 1).asString();
+                return LuaValues.single(a[0]);
+            }));
+        }
+        tt.rawSet("setLight", LuaFunction.nativeFn("task:setLight", (v, a) -> {
+            task.light = (int) LuaValues.arg(a, 1).asDouble();
+            return LuaValues.single(a[0]);
+        }));
+        tt.rawSet("setOverlay", LuaFunction.nativeFn("task:setOverlay", (v, a) -> {
+            task.overlay = (int) LuaValues.arg(a, 1).asDouble();
+            return LuaValues.single(a[0]);
+        }));
+        tt.rawSet("remove", LuaFunction.nativeFn("task:remove", (v, a) -> {
+            owner.tasks.remove(task.id);
+            return LuaValues.empty();
+        }));
+        return tt;
     }
 
     private LuaTable buildClipProxy(ModelState ms, ClipInstance clip) {
@@ -910,27 +1319,38 @@ public final class FiguraAvatarRuntime {
 
         LuaTable sounds = new LuaTable(budget);
         sounds.rawSet("playSound", LuaFunction.nativeFn("sounds:playSound", (v, a) -> {
-            String id = LuaValues.arg(a, 1).asString();
-            Vec pos = a.length >= 3 && a[2] != LuaValue.NIL ? FiguraVectorApi.extractVec3(a, 2)
-                    : new Vec(3, currentSnapshot.x(), currentSnapshot.y(), currentSnapshot.z(), 0);
-            double vol = LuaValues.arg(a, 3) == LuaValue.NIL ? 1.0 : LuaValues.arg(a, 3).asDouble();
-            double pitch = LuaValues.arg(a, 4) == LuaValue.NIL ? 1.0 : LuaValues.arg(a, 4).asDouble();
-            pendingEffects.add(new EffectCommand("SOUND", Map.of(
-                    "id", id, "x", pos.x, "y", pos.y, "z", pos.z, "volume", vol, "pitch", pitch)));
+            if (soundsThisTick < permissions.maxSoundsPerTick()) {
+                soundsThisTick++;
+                String id = LuaValues.arg(a, 1).asString();
+                Vec pos = a.length >= 3 && a[2] != LuaValue.NIL ? FiguraVectorApi.extractVec3(a, 2)
+                        : new Vec(3, currentSnapshot.x(), currentSnapshot.y(), currentSnapshot.z(), 0);
+                int afterPos = (a.length >= 3 && a[2] != LuaValue.NIL)
+                        ? (a[2] instanceof LuaTable ? 3 : 5)
+                        : 3;
+                double vol = LuaValues.arg(a, afterPos) == LuaValue.NIL ? 1.0 : LuaValues.arg(a, afterPos).asDouble();
+                double pitch = LuaValues.arg(a, afterPos + 1) == LuaValue.NIL ? 1.0 : LuaValues.arg(a, afterPos + 1).asDouble();
+                pendingEffects.add(new EffectCommand("SOUND", Map.of(
+                        "id", id, "x", pos.x, "y", pos.y, "z", pos.z, "volume", vol, "pitch", pitch)));
+            }
             return LuaValues.single(a[0]);
         }));
         sounds.rawSet("stopSound", LuaFunction.nativeFn("sounds:stopSound", (v, a) -> {
-            String id = LuaValues.arg(a, 1) == LuaValue.NIL ? "" : LuaValues.arg(a, 1).asString();
-            pendingEffects.add(new EffectCommand("STOP_SOUND", Map.of("id", id)));
+            if (permissions.level() != FiguraPermissions.Level.BLOCKED) {
+                String id = LuaValues.arg(a, 1) == LuaValue.NIL ? "" : LuaValues.arg(a, 1).asString();
+                pendingEffects.add(new EffectCommand("STOP_SOUND", Map.of("id", id)));
+            }
             return LuaValues.single(a[0]);
         }));
         g.rawSet("sounds", sounds);
 
         LuaTable particles = new LuaTable(budget);
         particles.rawSet("newParticle", LuaFunction.nativeFn("particles:newParticle", (v, a) -> {
-            String id = LuaValues.arg(a, 1).asString();
-            Vec pos = a.length >= 3 && a[2] != LuaValue.NIL ? FiguraVectorApi.extractVec3(a, 2) : new Vec(3, 0, 0, 0, 0);
-            pendingEffects.add(new EffectCommand("PARTICLE", Map.of("id", id, "x", pos.x, "y", pos.y, "z", pos.z)));
+            if (particlesThisTick < permissions.maxParticlesPerTick()) {
+                particlesThisTick++;
+                String id = LuaValues.arg(a, 1).asString();
+                Vec pos = a.length >= 3 && a[2] != LuaValue.NIL ? FiguraVectorApi.extractVec3(a, 2) : new Vec(3, 0, 0, 0, 0);
+                pendingEffects.add(new EffectCommand("PARTICLE", Map.of("id", id, "x", pos.x, "y", pos.y, "z", pos.z)));
+            }
             return LuaValues.single(a[0]);
         }));
         g.rawSet("particles", particles);
@@ -947,7 +1367,10 @@ public final class FiguraAvatarRuntime {
         pingsMeta.rawSet("__index", LuaFunction.nativeFn("pings.__index", (v, a) -> {
             String name = a[1].asString();
             return LuaValues.single(LuaFunction.nativeFn("ping:" + name, (vv, aa) -> {
-                pendingEffects.add(new EffectCommand("PING", Map.of("name", name, "argCount", aa.length)));
+                if (pingsThisTick < permissions.maxPingsPerTick()) {
+                    pingsThisTick++;
+                    pendingEffects.add(new EffectCommand("PING", Map.of("name", name, "argCount", aa.length)));
+                }
                 LuaFunction handler = pingHandlers.get(name);
                 return handler != null ? vm.invoke(handler, aa) : LuaValues.empty();
             }));
@@ -957,7 +1380,186 @@ public final class FiguraAvatarRuntime {
 
         LuaTable avatar = new LuaTable(budget);
         avatar.rawSet("getEntityName", LuaFunction.nativeFn("avatar:getEntityName", (v, a) -> LuaValues.single(LuaValue.of(currentSnapshot.playerName()))));
+        avatar.rawSet("getPermissionLevel", LuaFunction.nativeFn("avatar:getPermissionLevel", (v, a) -> LuaValues.single(LuaValue.of(permissions.level().name()))));
         g.rawSet("avatar", avatar);
+    }
+
+    private void installUiAndPermissionsBindings(LuaTable g) {
+        LuaTable npTbl = new LuaTable(budget);
+        for (String slot : List.of("ALL", "ENTITY", "CHAT", "LIST")) {
+            MutableNameplate state = nameplates.computeIfAbsent(slot, MutableNameplate::new);
+            LuaTable st = new LuaTable(budget);
+            st.rawSet("setText", LuaFunction.nativeFn("nameplate:setText", (v, a) -> {
+                state.text = LuaValues.arg(a, 1) == LuaValue.NIL ? null : LuaValues.arg(a, 1).asString();
+                return LuaValues.single(a[0]);
+            }));
+            st.rawSet("getText", LuaFunction.nativeFn("nameplate:getText", (v, a) ->
+                    LuaValues.single(state.text == null ? LuaValue.NIL : LuaValue.of(state.text))));
+            st.rawSet("setVisible", LuaFunction.nativeFn("nameplate:setVisible", (v, a) -> {
+                state.visible = LuaValues.arg(a, 1).isTruthy();
+                return LuaValues.single(a[0]);
+            }));
+            st.rawSet("isVisible", LuaFunction.nativeFn("nameplate:isVisible", (v, a) -> LuaValues.single(LuaValue.of(state.visible))));
+            st.rawSet("setShadow", LuaFunction.nativeFn("nameplate:setShadow", (v, a) -> {
+                state.shadow = LuaValues.arg(a, 1).isTruthy();
+                return LuaValues.single(a[0]);
+            }));
+            st.rawSet("setOutline", LuaFunction.nativeFn("nameplate:setOutline", (v, a) -> {
+                state.outline = LuaValues.arg(a, 1).isTruthy();
+                return LuaValues.single(a[0]);
+            }));
+            st.rawSet("setBackgroundColor", LuaFunction.nativeFn("nameplate:setBackgroundColor", (v, a) -> {
+                Vec c = FiguraVectorApi.extractVec3(a, 1);
+                int alphaIdx = (a.length >= 2 && a[1] instanceof LuaTable) ? 2 : 4;
+                double alphaVal = LuaValues.arg(a, alphaIdx) == LuaValue.NIL ? 1.0 : LuaValues.arg(a, alphaIdx).asDouble();
+                int r = clampByte(c.x * 255.0), gg = clampByte(c.y * 255.0), b = clampByte(c.z * 255.0);
+                int alpha = clampByte(alphaVal * 255.0);
+                state.backgroundRgba = (alpha << 24) | (r << 16) | (gg << 8) | b;
+                return LuaValues.single(a[0]);
+            }));
+            st.rawSet("setPos", LuaFunction.nativeFn("nameplate:setPos", (v, a) -> {
+                Vec p = FiguraVectorApi.extractVec3(a, 1);
+                state.pos[0] = (float) p.x; state.pos[1] = (float) p.y; state.pos[2] = (float) p.z;
+                return LuaValues.single(a[0]);
+            }));
+            st.rawSet("setScale", LuaFunction.nativeFn("nameplate:setScale", (v, a) -> {
+                Vec s = FiguraVectorApi.extractVec3(a, 1);
+                state.scale[0] = (float) s.x; state.scale[1] = (float) s.y; state.scale[2] = (float) s.z;
+                return LuaValues.single(a[0]);
+            }));
+            npTbl.rawSet(slot, st);
+        }
+        g.rawSet("nameplate", npTbl);
+
+        LuaTable awTbl = new LuaTable(budget);
+        awTbl.rawSet("isEnabled", LuaFunction.nativeFn("action_wheel:isEnabled", (v, a) ->
+                LuaValues.single(LuaValue.of(permissions.allowActionWheel()))));
+        awTbl.rawSet("newPage", LuaFunction.nativeFn("action_wheel:newPage", (v, a) -> {
+            String title = LuaValues.arg(a, 1) == LuaValue.NIL ? "" : LuaValues.arg(a, 1).asString();
+            MutableWheelPage page = wheelPages.computeIfAbsent(title, MutableWheelPage::new);
+            if (currentWheelPage == null) currentWheelPage = page;
+            return LuaValues.single(buildWheelPageProxy(page));
+        }));
+        awTbl.rawSet("setPage", LuaFunction.nativeFn("action_wheel:setPage", (v, a) -> {
+            LuaValue arg = LuaValues.arg(a, 1);
+            if (arg instanceof LuaValue.Str s) {
+                currentWheelPage = wheelPages.get(s.value());
+            } else if (arg instanceof LuaTable tbl) {
+                LuaValue gt = tbl.rawGet("getTitle");
+                if (gt instanceof LuaFunction) {
+                    String title = LuaValues.first(vm.invoke(gt, tbl)).asString();
+                    currentWheelPage = wheelPages.get(title);
+                }
+            }
+            return LuaValues.single(a[0]);
+        }));
+        awTbl.rawSet("getPage", LuaFunction.nativeFn("action_wheel:getPage", (v, a) -> {
+            String title = LuaValues.arg(a, 1).asString();
+            MutableWheelPage page = wheelPages.get(title);
+            return LuaValues.single(page == null ? LuaValue.NIL : buildWheelPageProxy(page));
+        }));
+        awTbl.rawSet("getCurrentPage", LuaFunction.nativeFn("action_wheel:getCurrentPage", (v, a) ->
+                LuaValues.single(currentWheelPage == null ? LuaValue.NIL : buildWheelPageProxy(currentWheelPage))));
+        g.rawSet("action_wheel", awTbl);
+
+        LuaTable kbTbl = new LuaTable(budget);
+        LuaFunction newKeybindFn = LuaFunction.nativeFn("keybinds:newKeybind", (v, a) -> {
+            String kbName = LuaValues.arg(a, 1).asString();
+            String keyName = LuaValues.arg(a, 2) == LuaValue.NIL ? "key.keyboard.unknown" : LuaValues.arg(a, 2).asString();
+            boolean gui = a.length >= 4 && LuaValues.arg(a, 3).isTruthy();
+            if (keybinds.size() >= MAX_KEYBINDS) {
+                throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.MEMORY, "keybind limit exceeded");
+            }
+            MutableKeybind kb = new MutableKeybind(kbName, keyName, gui);
+            keybinds.add(kb);
+            return LuaValues.single(buildKeybindProxy(kb));
+        });
+        kbTbl.rawSet("newKeybind", newKeybindFn);
+        kbTbl.rawSet("of", newKeybindFn);
+        g.rawSet("keybinds", kbTbl);
+    }
+
+    private LuaTable buildWheelPageProxy(MutableWheelPage page) {
+        LuaTable pt = new LuaTable(budget);
+        pt.rawSet("getTitle", LuaFunction.nativeFn("page:getTitle", (v, a) -> LuaValues.single(LuaValue.of(page.title))));
+        pt.rawSet("newAction", LuaFunction.nativeFn("page:newAction", (v, a) -> {
+            int slot = a.length >= 2 && a[1] != LuaValue.NIL
+                    ? (int) LuaValues.arg(a, 1).asDouble()
+                    : page.actions.size() + 1;
+            if (!page.actions.containsKey(slot) && page.actions.size() >= MAX_ACTION_WHEEL_SLOTS) {
+                throw new dev.spm.core.lua.LuaException(dev.spm.core.lua.LuaException.Reason.MEMORY, "action_wheel slot limit exceeded");
+            }
+            MutableWheelAction act = page.actions.computeIfAbsent(slot, MutableWheelAction::new);
+            return LuaValues.single(buildWheelActionProxy(act));
+        }));
+        return pt;
+    }
+
+    private LuaTable buildWheelActionProxy(MutableWheelAction act) {
+        LuaTable at = new LuaTable(budget);
+        at.rawSet("title", LuaFunction.nativeFn("action:title", (v, a) -> {
+            act.title = LuaValues.arg(a, 1) == LuaValue.NIL ? "" : LuaValues.arg(a, 1).asString();
+            return LuaValues.single(a[0]);
+        }));
+        at.rawSet("item", LuaFunction.nativeFn("action:item", (v, a) -> {
+            act.itemId = LuaValues.arg(a, 1) == LuaValue.NIL ? "minecraft:air" : LuaValues.arg(a, 1).asString();
+            return LuaValues.single(a[0]);
+        }));
+        at.rawSet("color", LuaFunction.nativeFn("action:color", (v, a) -> {
+            Vec c = FiguraVectorApi.extractVec3(a, 1);
+            int r = clampByte(c.x * 255.0), gg = clampByte(c.y * 255.0), b = clampByte(c.z * 255.0);
+            act.colorRgb = (r << 16) | (gg << 8) | b;
+            return LuaValues.single(a[0]);
+        }));
+        at.rawSet("toggled", LuaFunction.nativeFn("action:toggled", (v, a) -> {
+            act.toggled = LuaValues.arg(a, 1).isTruthy();
+            return LuaValues.single(a[0]);
+        }));
+        at.rawSet("isToggled", LuaFunction.nativeFn("action:isToggled", (v, a) -> LuaValues.single(LuaValue.of(act.toggled))));
+        LuaFunction onLeft = LuaFunction.nativeFn("action:onLeftClick", (v, a) -> {
+            act.leftClick = a.length >= 2 && a[1] instanceof LuaFunction fn ? fn : null;
+            return LuaValues.single(a[0]);
+        });
+        LuaFunction onRight = LuaFunction.nativeFn("action:onRightClick", (v, a) -> {
+            act.rightClick = a.length >= 2 && a[1] instanceof LuaFunction fn ? fn : null;
+            return LuaValues.single(a[0]);
+        });
+        LuaFunction onToggle = LuaFunction.nativeFn("action:onToggle", (v, a) -> {
+            act.toggleFn = a.length >= 2 && a[1] instanceof LuaFunction fn ? fn : null;
+            return LuaValues.single(a[0]);
+        });
+        at.rawSet("onLeftClick", onLeft);
+        at.rawSet("setOnLeftClick", onLeft);
+        at.rawSet("onRightClick", onRight);
+        at.rawSet("setOnRightClick", onRight);
+        at.rawSet("onToggle", onToggle);
+        at.rawSet("setOnToggle", onToggle);
+        return at;
+    }
+
+    private LuaTable buildKeybindProxy(MutableKeybind kb) {
+        LuaTable kt = new LuaTable(budget);
+        kt.rawSet("getName", LuaFunction.nativeFn("keybind:getName", (v, a) -> LuaValues.single(LuaValue.of(kb.name))));
+        kt.rawSet("getKey", LuaFunction.nativeFn("keybind:getKey", (v, a) -> LuaValues.single(LuaValue.of(kb.keyName))));
+        kt.rawSet("setKey", LuaFunction.nativeFn("keybind:setKey", (v, a) -> {
+            kb.keyName = LuaValues.arg(a, 1).asString();
+            return LuaValues.single(a[0]);
+        }));
+        kt.rawSet("isPressed", LuaFunction.nativeFn("keybind:isPressed", (v, a) -> LuaValues.single(LuaValue.of(kb.pressed))));
+        kt.rawSet("isEnabled", LuaFunction.nativeFn("keybind:isEnabled", (v, a) -> LuaValues.single(LuaValue.of(kb.enabled))));
+        kt.rawSet("setEnabled", LuaFunction.nativeFn("keybind:setEnabled", (v, a) -> {
+            kb.enabled = LuaValues.arg(a, 1).isTruthy();
+            return LuaValues.single(a[0]);
+        }));
+        kt.rawSet("onPress", LuaFunction.nativeFn("keybind:onPress", (v, a) -> {
+            kb.pressFn = a.length >= 2 && a[1] instanceof LuaFunction fn ? fn : null;
+            return LuaValues.single(a[0]);
+        }));
+        kt.rawSet("onRelease", LuaFunction.nativeFn("keybind:onRelease", (v, a) -> {
+            kb.releaseFn = a.length >= 2 && a[1] instanceof LuaFunction fn ? fn : null;
+            return LuaValues.single(a[0]);
+        }));
+        return kt;
     }
 
     private LuaValue makeVec(double x, double y, double z) {
