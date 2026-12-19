@@ -20,7 +20,7 @@ public final class CodedAnimationCollection {
     private final MolangVariableScope scope;
     private FixedStepClock clock;
     private List<CodedPlayback> members;
-    private CodedPoseMixer mixer;
+    private CodedPoseMixer mixer, spareMixer;
     private MolangState scripts=new MolangState();
     private long random;
     private long generation;
@@ -84,7 +84,8 @@ public final class CodedAnimationCollection {
         }
         var meter=new FrameMeter(definitions);
         try {
-            var nextMixer=mixer.copy();
+            var nextMixer=mixer.candidate(spareMixer);
+            spareMixer=null; // discard failed candidates, including partially marked channels
             var nextMembers=new ArrayList<CodedPlayback>(members.size());
             for (int i = 0, n = members.size(); i < n; i++) nextMembers.add(members.get(i).copy());
             var context=new MolangContext(inputs,priorState(),functions,budget,random,hooks);
@@ -111,7 +112,7 @@ public final class CodedAnimationCollection {
             long nextSequence=Math.addExact(sequence,effects.size());
             var nextScripts=context.snapshot();long nextRandom=context.randomState();budget.checkCancelled();
             var frame=new CodedPoseFrame(instanceId,generation,frameId,advance.totalSteps(),advance.totalSteps()/60.0,pose,nextScripts.numericView(),snapshots,effects);
-            clock=nextClock;members=nextMembers;mixer=nextMixer;scripts=nextScripts;random=nextRandom;sequence=nextSequence;lastFrame=frame;publish(nextScripts);
+            clock=nextClock;members=nextMembers;spareMixer=mixer;mixer=nextMixer;scripts=nextScripts;random=nextRandom;sequence=nextSequence;lastFrame=frame;publish(nextScripts);
             degradedStreak=0;recoverySkip=0;
             lastCost=frameCost(frameId,advance,totalBefore,budget,meter.snapshot(),false,false,0);
             return frame;
@@ -328,7 +329,7 @@ public final class CodedAnimationCollection {
         }
     }
     public synchronized void reset() {
-        generation=Math.incrementExact(generation);clock=new FixedStepClock(maximumCatchUp);members=initial();mixer=new CodedPoseMixer(bind);
+        generation=Math.incrementExact(generation);spareMixer=null;clock=new FixedStepClock(maximumCatchUp);members=initial();mixer=new CodedPoseMixer(bind);
         scripts=scope==null?new MolangState():new MolangState(scope.store(),new MolangPhysics());random=seed;sequence=0;lastFrame=null;
         java.util.Arrays.fill(quarantineUntil,0);java.util.Arrays.fill(failureBackoff,0);
         degradedStreak=0;recoverySkip=0;degradedFrames=0;controllerFailures=0;planner=new TimelineBudget.Planner();

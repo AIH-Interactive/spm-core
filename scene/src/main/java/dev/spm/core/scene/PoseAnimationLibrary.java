@@ -147,12 +147,20 @@ public final class PoseAnimationLibrary {
             boolean overridePrevious) { }
     record Clip(String name, double duration, Loop loop, Scalar blendWeight, Scalar startDelay, Scalar loopDelay,
                 Scalar animTimeUpdate, boolean overridePrevious, List<BoneTracks> bones, List<Event> events,
-                int timelineInstructions, int channelMask) {
+                int timelineInstructions, int channelMask, int[] indices, byte[] masks) {
         Clip(String name, double duration, Loop loop, Scalar blendWeight, Scalar startDelay, Scalar loopDelay,
              Scalar animTimeUpdate, boolean overridePrevious, List<BoneTracks> bones, List<Event> events,
              int timelineInstructions) {
             this(name, duration, loop, blendWeight, startDelay, loopDelay, animTimeUpdate, overridePrevious,
-                    bones, events, timelineInstructions, computeChannelMask(bones));
+                    bones, events, timelineInstructions, computeChannelMask(bones), new int[bones.size()], new byte[bones.size()]);
+            // Track membership is immutable. Samples only own the changing values.
+            for (int i=0;i<bones.size();i++) {
+                BoneTracks b=bones.get(i);
+                indices[i]=b.index;
+                masks[i]=(byte)((b.rotation!=null ? SparseSample.HAS_ROT : 0)
+                        | (b.position!=null ? SparseSample.HAS_POS : 0)
+                        | (b.scale!=null ? SparseSample.HAS_SCALE : 0));
+            }
         }
         private static int computeChannelMask(List<BoneTracks> bones) {
             int mask = 0;
@@ -324,8 +332,8 @@ public final class PoseAnimationLibrary {
         localTime = clip.animatedTime(localTime, context);
         List<BoneTracks> bones = clip.bones;
         int kCount = bones.size();
-        int[] boneIndices = new int[kCount];
-        byte[] channels = new byte[kCount];
+        int[] boneIndices = clip.indices;
+        byte[] channels = clip.masks;
         float[] rotations = clip.hasRot() ? new float[kCount * 3] : EMPTY_FLOATS;
         float[] positions = clip.hasPos() ? new float[kCount * 3] : EMPTY_FLOATS;
         float[] scales = clip.hasScale() ? new float[kCount * 3] : EMPTY_FLOATS;
@@ -339,9 +347,7 @@ public final class PoseAnimationLibrary {
             for (int k = 0; k < kCount; k++) {
                 budget.step();
                 BoneTracks bone = bones.get(k);
-                boneIndices[k] = bone.index;
                 int offset = k * 3;
-                byte ch = 0;
                 int prevScope = context.boneScope();
                 context.boneScope(bone.index);
                 try {
@@ -350,26 +356,22 @@ public final class PoseAnimationLibrary {
                         rotations[offset]     = representable(-out[0] * radWeight);
                         rotations[offset + 1] = representable(-out[1] * radWeight);
                         rotations[offset + 2] = representable( out[2] * radWeight);
-                        ch |= SparseSample.HAS_ROT;
                     }
                     if (bone.position != null) {
                         bone.position.valueInto(localTime, context, sa, sb, sp0, sp3, out);
                         positions[offset]     = representable(-out[0] * posWeight);
                         positions[offset + 1] = representable( out[1] * posWeight);
                         positions[offset + 2] = representable( out[2] * posWeight);
-                        ch |= SparseSample.HAS_POS;
                     }
                     if (bone.scale != null) {
                         bone.scale.valueInto(localTime, context, sa, sb, sp0, sp3, out);
                         scales[offset]     = representable(1 + (out[0] - 1) * weight);
                         scales[offset + 1] = representable(1 + (out[1] - 1) * weight);
                         scales[offset + 2] = representable(1 + (out[2] - 1) * weight);
-                        ch |= SparseSample.HAS_SCALE;
                     }
                 } finally {
                     context.boneScope(prevScope);
                 }
-                channels[k] = ch;
             }
         } finally {
             budget.endLease(depth);

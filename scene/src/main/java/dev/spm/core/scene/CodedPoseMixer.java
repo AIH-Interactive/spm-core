@@ -57,7 +57,29 @@ final class CodedPoseMixer {
         trackedSlots=Arrays.copyOf(other.trackedSlots, Math.max(Math.min(active.length, 64), trackedCount));
     }
     CodedPoseMixer copy(){return new CodedPoseMixer(this);}
-    BonePose pose(){return pose;}
+    // Borrow only an unpublished mixer from this collection. Persistent frame
+    // objects own their arrays, and the current candidate never writes into the
+    // committed mixer's vectors, even when an evaluation aborts.
+    private float[] workRot, workPos, workScale;
+    CodedPoseMixer candidate(CodedPoseMixer spare) {
+        if (spare == null || spare == this || spare.bindPose != bindPose) return copy();
+        spare.pose = pose;
+        spare.poseRot = poseRot;
+        spare.posePos = posePos;
+        spare.poseScale = poseScale;
+        spare.cachedRelativeAnchor = null;
+        System.arraycopy(active,0,spare.active,0,active.length);
+        System.arraycopy(lastDriven,0,spare.lastDriven,0,lastDriven.length);
+        for (int i=0;i<3;i++) System.arraycopy(anchors[i],0,spare.anchors[i],0,active.length);
+        if (spare.trackedSlots.length < trackedCount) spare.trackedSlots = new int[trackedSlots.length];
+        System.arraycopy(trackedSlots,0,spare.trackedSlots,0,trackedCount);
+        spare.trackedCount = trackedCount;
+        return spare;
+    }
+    BonePose pose(){
+        if (pose == null) pose = new BonePose(poseRot, posePos, poseScale, bindOwnHidden, bindChildrenHidden, bindGlow, bindColors);
+        return pose;
+    }
     void beginPulse(){cachedRelativeAnchor=null;}
     float[][] relativeAnchorArrays() {
         if (cachedRelativeAnchor != null) return cachedRelativeAnchor;
@@ -86,9 +108,15 @@ final class CodedPoseMixer {
             pose = bindPose;
             return;
         }
-        float[] targetRot = bindRot.clone();
-        float[] targetPos = bindPos.clone();
-        float[] targetScale = bindScale.clone();
+        if (workRot == null || workRot == poseRot) {
+            workRot = new float[bindRot.length];
+            workPos = new float[bindPos.length];
+            workScale = new float[bindScale.length];
+        }
+        float[] targetRot = workRot, targetPos = workPos, targetScale = workScale;
+        System.arraycopy(bindRot,0,targetRot,0,bindRot.length);
+        System.arraycopy(bindPos,0,targetPos,0,bindPos.length);
+        System.arraycopy(bindScale,0,targetScale,0,bindScale.length);
         boolean[] driven = this.drivenScratch;
         if (driven == null) {
             driven = new boolean[active.length];
@@ -320,6 +348,6 @@ final class CodedPoseMixer {
         poseRot = targetRot;
         posePos = targetPos;
         poseScale = targetScale;
-        pose = new BonePose(targetRot, targetPos, targetScale, bindOwnHidden, bindChildrenHidden, bindGlow, bindColors);
+        pose = null; // Materialize only the final pulse of a catch-up frame.
     }
 }

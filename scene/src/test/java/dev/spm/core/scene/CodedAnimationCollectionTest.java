@@ -616,4 +616,17 @@ class CodedAnimationCollectionTest {
         assertEquals("default", fSettled.controllers().get(0).selectedClip());
         assertEquals(0.0f, fSettled.pose().translations()[1], 1e-6f);
     }
+
+    @Test void publishedPosesSurviveRepeatedCatchUpAndReset() {
+        var owner=owner(controller("main","ctrl.set_animation('a'); return ctrl.state_continue;","b"));
+        var input=new SceneInputs(Map.of());
+        var first=owner.evaluate(0,0,input,budget()).pose();
+        for(int i=1;i<=20;i++) {
+            var next=owner.evaluate(i, i*50_000_000L,input,budget()).pose();
+            assertEquals(1,next.translations()[1]);
+        }
+        owner.reset();
+        assertEquals(1,first.translations()[1]);
+        assertEquals(1,owner.evaluate(0,0,input,budget()).pose().translations()[1]);
+    }
 }
