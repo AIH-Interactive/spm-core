@@ -476,6 +476,12 @@ public final class AnimationProgramAnalyzer {
             walk(binary.right(), scan, false);
             return;
         }
+        if (expr instanceof PropertyExpr property) {
+            // Preserve dependencies even when the scalar optimizer cannot prove the field type.
+            walk(property.owner(), scan, false);
+            scan.reject("unsupported property access");
+            return;
+        }
         if (expr instanceof UnaryExpr unary) {
             walk(unary.expr(), scan, false);
             return;
@@ -552,6 +558,10 @@ public final class AnimationProgramAnalyzer {
             if (!binary.shortCircuit()) {
                 assigned.addAll(right);
             }
+            return;
+        }
+        if (expr instanceof PropertyExpr property) {
+            definite(property.owner(), assigned, state, reasons);
             return;
         }
         if (expr instanceof UnaryExpr unary) {
@@ -637,7 +647,7 @@ public final class AnimationProgramAnalyzer {
     // ---- Lightweight AST parser for static proof checks ----
 
     private sealed interface Expr permits LiteralExpr, ThisExpr, VarExpr, AssignExpr, BinaryExpr, ArrowExpr,
-            UnaryExpr, TernaryExpr, BlockExpr, CallExpr, ReturnExpr {
+            UnaryExpr, PropertyExpr, TernaryExpr, BlockExpr, CallExpr, ReturnExpr {
     }
 
     private record LiteralExpr(Double numberValue, String stringValue) implements Expr {
@@ -657,6 +667,8 @@ public final class AnimationProgramAnalyzer {
 
     private record ArrowExpr(Expr left, Expr right) implements Expr {
     }
+
+    private record PropertyExpr(Expr owner) implements Expr {}
 
     private record UnaryExpr(Expr expr) implements Expr {
     }
@@ -805,7 +817,15 @@ public final class AnimationProgramAnalyzer {
                 this.pos++;
                 return new UnaryExpr(parseUnary());
             }
-            return parsePrimary();
+            Expr owner = parsePrimary();
+            while (match(".")) {
+                skipWs();
+                if (!Character.isLetter(peek()) && peek() != '_')
+                    throw new IllegalArgumentException("Expected property name");
+                while (Character.isLetterOrDigit(peek()) || peek() == '_') this.pos++;
+                owner = new PropertyExpr(owner);
+            }
+            return owner;
         }
 
         private Expr parsePrimary() {
@@ -860,7 +880,7 @@ public final class AnimationProgramAnalyzer {
                 }
                 return new LiteralExpr(null, sb.toString());
             }
-            if (Character.isDigit(c) || c == '.') {
+            if (Character.isDigit(c) || (c == '.' && Character.isDigit(peekAt(this.pos + 1)))) {
                 int start = this.pos;
                 while (this.pos < this.s.length() && (Character.isDigit(this.s.charAt(this.pos))
                         || this.s.charAt(this.pos) == '.' || this.s.charAt(this.pos) == 'e'

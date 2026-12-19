@@ -19,6 +19,15 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
     private final Map<Integer, PoseClipPlayback> playbacks = new HashMap<>();
     private Boolean shortest;
 
+    // Scratch belongs to this execution only. Published samples and checkpoints never retain it.
+    private int[] boneSlots;
+
+    private int[] resetSlots(int count) {
+        if (boneSlots == null || boneSlots.length != count) boneSlots = new int[count];
+        Arrays.fill(boneSlots, -1);
+        return boneSlots;
+    }
+
     LayeredPoseExecution(PoseAnimationLibrary library, BonePose bind, PoseControllerDefinition definition) {
         this.library = library;
         this.definition = definition;
@@ -143,8 +152,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             return scaleWeighted(singleFast, singleWeight);
         }
 
-        int[] slotOfBone = new int[boneCount];
-        Arrays.fill(slotOfBone, -1);
+        int[] slotOfBone = resetSlots(boneCount);
         int[] boneIndices = new int[Math.min(boneCount, 32)];
         byte[] channels = new byte[boneIndices.length];
         float[] rot = new float[boneIndices.length * 3];
@@ -270,6 +278,9 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             }
         }
         if (used == 0) return PoseAnimationLibrary.SparseSample.EMPTY;
+        if (boneIndices.length == used) {
+            return new PoseAnimationLibrary.SparseSample(boneIndices, channels, rot, pos, scale);
+        }
         return new PoseAnimationLibrary.SparseSample(
                 Arrays.copyOf(boneIndices, used),
                 Arrays.copyOf(channels, used),
@@ -321,8 +332,7 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
         // whole pose ("keeping last valid pose") and froze their animation.
         budget.step();
 
-        int[] slotOfBone = new int[boneCount];
-        Arrays.fill(slotOfBone, -1);
+        int[] slotOfBone = resetSlots(boneCount);
         int maxCount = Math.min(boneCount, fromCount + targetCount);
         int[] boneIndices = new int[maxCount];
         byte[] fromCh = new byte[maxCount];
@@ -444,6 +454,9 @@ final class LayeredPoseExecution implements ControllerRuntime.Execution<PoseAnim
             }
         }
         if (outCount == 0) return PoseAnimationLibrary.SparseSample.EMPTY;
+        if (outBones.length == outCount) {
+            return new PoseAnimationLibrary.SparseSample(outBones, outCh, outRot, outPos, outScale);
+        }
         return new PoseAnimationLibrary.SparseSample(
                 Arrays.copyOf(outBones, outCount),
                 Arrays.copyOf(outCh, outCount),

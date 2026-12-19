@@ -70,6 +70,14 @@ final class AnimationProgramAnalyzerTest {
     }
 
     @Test
+    void propertyAfterCallPreservesOwnerDependencies() {
+        var facts = AnimationProgramAnalyzer.inspect("v.x=q.position(v.axis).x + .25;");
+        assertTrue(facts.reasons().stream().noneMatch(r -> r.contains("parse failure")), facts::toString);
+        assertTrue(facts.reads().contains("axis"));
+        assertTrue(AnimationProgramAnalyzer.inspect("v.x=q.position(0).;").unknownEffect());
+    }
+
+    @Test
     void parseFailureIsNotAValidZeroAndSyntaxIsRejected() {
         assertTrue(AnimationProgramAnalyzer.inspect("0").reasons().isEmpty());
         assertFalse(AnimationProgramAnalyzer.inspect("v.x=(").reasons().isEmpty());

@@ -93,6 +93,11 @@ final class MolangPhysics {
             old.set(input, a, b, c);
             return input;
         }
+        // Replaying an identical input needs no private copy of the checkpoint table.
+        if (shared && Double.compare(old.input, input) == 0 && Double.compare(old.a, a) == 0
+                && Double.compare(old.b, b) == 0 && Double.compare(old.c, c) == 0) {
+            return finite(old.position);
+        }
         if (shared) {
             detach();
             old = filters.get(key);
