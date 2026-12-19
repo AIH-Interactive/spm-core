@@ -206,6 +206,10 @@ public final class MolangProgram {
         }
         return false;
     }
+    public static MolangProgram constant(double value) {
+        return new MolangProgram(literalNode(value));
+    }
+
     public static MolangProgram compile(String source) {
         return compile(source,MAX_SOURCE,MAX_TOKENS);
     }

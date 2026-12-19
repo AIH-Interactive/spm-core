@@ -20,7 +20,7 @@ final class ProgramScript {
     private final boolean constant;
     private final double constantValue;
 
-    private ProgramScript(String source, String failure, MolangProgram program, boolean constant,
+    ProgramScript(String source, String failure, MolangProgram program, boolean constant,
                           double constantValue) {
         this.source = source;
         this.failure = failure;

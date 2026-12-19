@@ -264,4 +264,46 @@ final class AnimationProgramAnalyzerTest {
         assertFalse(diagnostic.accepted(), "a transition makes activation conditional");
         assertTrue(diagnostic.reasons().contains("activation/phase is not a single unconditional controller state"));
     }
+
+    @Test
+    void analysisCollectsScopedCallsWithoutLosingDependencies() {
+        String source = "v.x=q.position(0).x + q.outer(q.inner('key',2),v.axis) + q.position(0);";
+        var result = AnimationProgramAnalyzer.analyze(source);
+        assertEquals(AnimationProgramAnalyzer.inspect(source), result.facts());
+        assertTrue(result.facts().reads().contains("axis"), result::toString);
+        var calls = result.literalCalls("A");
+        assertEquals(2, calls.size());
+        assertEquals("query.position", calls.get(0).name());
+        assertEquals("query.inner", calls.get(1).name());
+        assertEquals(java.util.List.of(dev.spm.core.scene.MolangValue.text("key"),
+                dev.spm.core.scene.MolangValue.number(2)), calls.get(1).arguments());
+        assertEquals("A", calls.get(0).controllerScope());
+        assertEquals("B", result.literalCalls("B").get(0).controllerScope());
+        assertTrue(AnimationProgramAnalyzer.analyze("q.position(0).;").calls().isEmpty());
+        assertTrue(AnimationProgramAnalyzer.analyze("ysm.first_order('x',1)").calls().isEmpty());
+    }
+
+    @Test
+    void explicitPositionsAndPrecompiledScriptsSurviveBinding() {
+        var binding = new AnimationProgramAnalyzer.Binding();
+        var program = dev.spm.core.scene.MolangProgram.compile("v.x=1;");
+        binding.register("ok", "v.x=1;", program, null, false, 0);
+        binding.register("failed", "v.x=1;", null, "injected", false, 0);
+        var summary = binding.summary("ok");
+        assertTrue(binding.summary("failed").facts().unknownEffect());
+        var model = fixture("motion", "x", "ok").model();
+        binding.timeline(model.clips().get(0), 6, 7);
+        var result = AnimationProgramAnalyzer.bind(model, "model", ProgramLogger.noop(), binding);
+        assertEquals(1, result.acceptedCount(), result::toString);
+        org.junit.jupiter.api.Assertions.assertSame(program, result.plans().get("main/motion").statements().get(0));
+        org.junit.jupiter.api.Assertions.assertSame(summary, binding.summary("ok"));
+        var duplicate = new ProgramClipInput("main/motion", "motion", .05, CodedLoopMode.LOOP,
+                false, false, false, List.of("ok"), List.of("ok", "ok", "ok"), List.of());
+        binding.timeline(duplicate, 1, 2);
+        var rejected = AnimationProgramAnalyzer.bind(new ProgramModelInput(List.of(duplicate),
+                model.controllers(), Map.of(), List.of()), "model", ProgramLogger.noop(), binding);
+        var reasons = rejected.diagnostics().get(0).reasons().toString();
+        assertTrue(reasons.contains("expression/0") && reasons.contains("expression/2"), reasons);
+        assertFalse(reasons.contains("expression/1"), reasons);
+    }
 }

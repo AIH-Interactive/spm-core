@@ -34,7 +34,7 @@ public record ProgramModelInput(
         Map<String, String> normalizedFunctions = new LinkedHashMap<>();
         functions.forEach((name, source) -> normalizedFunctions.put(
                 Objects.requireNonNull(name, "function name"), Objects.requireNonNull(source, "function source")));
-        functions = Map.copyOf(normalizedFunctions);
+        functions = java.util.Collections.unmodifiableMap(normalizedFunctions);
         Objects.requireNonNull(externalControls, "externalControls");
         for (String source : externalControls) {
             Objects.requireNonNull(source, "externalControl");

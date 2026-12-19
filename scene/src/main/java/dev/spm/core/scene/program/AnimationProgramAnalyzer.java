@@ -1,5 +1,8 @@
 package dev.spm.core.scene.program;
 
+import dev.spm.core.scene.MolangBindings.Call;
+import dev.spm.core.scene.MolangValue;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -151,6 +154,32 @@ public final class AnimationProgramAnalyzer {
     }
 
     private static Facts inspect(ProgramScript script) {
+        return analyze(script, null, null);
+    }
+
+    /** Immutable script summary. Scope is supplied by the consumer at binding time. */
+    public record Analysis(Facts facts, List<Call> calls) {
+        public Analysis {
+            calls = List.copyOf(calls);
+        }
+
+        public List<Call> literalCalls(String scope) {
+            if (scope == null || scope.isEmpty()) return calls;
+            try {
+                return calls.stream().map(c -> new Call(c.name(), c.arguments(), c.occurrence(), scope)).toList();
+            } catch (IllegalArgumentException invalidScope) {
+                return List.of();
+            }
+        }
+    }
+
+    public static Analysis analyze(String source) {
+        Set<Call> calls = new LinkedHashSet<>();
+        Facts facts = analyze(source == null ? null : ProgramScript.compile(source), calls, null);
+        return new Analysis(facts, List.copyOf(calls));
+    }
+
+    private static Facts analyze(ProgramScript script, Set<Call> calls, List<Expr> tree) {
         Scan scan = new Scan();
         if (script == null) {
             scan.unknown = true;
@@ -167,15 +196,42 @@ public final class AnimationProgramAnalyzer {
             return scan.result();
         }
         try {
-            List<Expr> ast = new ExprParser(script.source()).parseProgram();
+            List<Expr> ast = new ExprParser(script.source(), calls).parseProgram();
+            if (tree != null) tree.addAll(ast);
             for (Expr expr : ast) {
                 walk(expr, scan, false);
             }
         } catch (RuntimeException parseEx) {
             scan.unknown = true;
+            if (calls != null) calls.clear();
             scan.reject("parse failure: " + parseEx.getMessage());
         }
         return scan.result();
+    }
+
+    private static final Set<String> CORE_NATIVE_CALLS = Set.of(
+            "ysm.first_order", "ysm.second_order", "ysm.perlin_noise",
+            "ysm.play_sound", "ysm.stop_sound", "ysm.stop_all_sounds", "ysm.sync", "ysm.defer",
+            "ysm.bone_color", "ysm.bone_transparency", "ysm.bone_glow",
+            "ysm.particle", "ysm.abs_particle",
+            "ctrl.set_animation", "ctrl.set_beginning_transition_length", "ctrl.set_animation_speed",
+            "ctrl.reset", "ctrl.reset_animation", "ctrl.stop_transition", "ctrl.indicate_reload");
+
+    private static List<MolangValue> literalArguments(List<Expr> args) {
+        List<MolangValue> values = new ArrayList<>(args.size());
+        for (Expr arg : args) {
+            if (!(arg instanceof LiteralExpr literal)) {
+                return null;
+            }
+            if (literal.stringValue() != null) {
+                values.add(MolangValue.text(literal.stringValue()));
+            } else if (literal.numberValue() != null) {
+                values.add(MolangValue.number(literal.numberValue()));
+            } else {
+                return null;
+            }
+        }
+        return List.copyOf(values);
     }
 
     /**
@@ -210,19 +266,75 @@ public final class AnimationProgramAnalyzer {
 
     /** Analyzes a whole model, reporting each clip's decision through {@code logger}. */
     public static Result bind(ProgramModelInput model, String modelId, ProgramLogger logger) {
+        return bind(model, modelId, logger, new Binding());
+    }
+
+    /** Per-assembly script table. Discard after binding to release the structural trees.
+     * Registered keys stand in for source strings in model inputs and may distinguish
+     * different compilation outcomes for identical text. Never share across threads. */
+    public static final class Binding {
+        private final Map<String, ProgramScript> scripts = new HashMap<>();
+        private final Map<ProgramScript, Analysis> summaries = new HashMap<>();
+        private final Map<ProgramScript, List<Expr>> trees = new HashMap<>();
+
+        public void register(String key, String source, MolangProgram program, String failure,
+                             boolean constant, double value) {
+            Objects.requireNonNull(source);
+            if (failure == null && !constant) Objects.requireNonNull(program);
+            if (scripts.putIfAbsent(Objects.requireNonNull(key),
+                    new ProgramScript(source, failure, program, constant, value)) != null)
+                throw new IllegalArgumentException("Duplicate script key");
+        }
+
+        private record Range(int start, int end) {}
+        private final Map<ProgramClipInput, Range> ranges = new java.util.IdentityHashMap<>();
+
+        /** Explicit half-open timeline interval for mapped clips, independent of text equality. */
+        public void timeline(ProgramClipInput clip, int start, int end) {
+            Objects.checkFromToIndex(start, end, clip.allExpressions().size());
+            ranges.put(clip, new Range(start, end));
+        }
+
+        private ProgramScript resolve(String key) {
+            return scripts.computeIfAbsent(key, ProgramScript::compile);
+        }
+
+        public Analysis summary(String key) {
+            return summary(resolve(key));
+        }
+
+        private Analysis summary(ProgramScript script) {
+            return summaries.computeIfAbsent(script, value -> {
+                List<Expr> tree = new ArrayList<>();
+                Set<Call> calls = new LinkedHashSet<>();
+                Facts facts = analyze(value, calls, tree);
+                trees.put(value, tree);
+                return new Analysis(facts, List.copyOf(calls));
+            });
+        }
+
+        private List<Expr> tree(ProgramScript script) {
+            summary(script);
+            return trees.get(script);
+        }
+    }
+
+    public static Result bind(ProgramModelInput model, String modelId, ProgramLogger logger, Binding binding) {
         Objects.requireNonNull(model, "model");
         Objects.requireNonNull(logger, "logger");
         List<Site> sites = new ArrayList<>();
         List<ProgramClipInput> clips = model.clips();
         for (int clipIndex = 0; clipIndex < clips.size(); clipIndex++) {
             ProgramClipInput clip = clips.get(clipIndex);
-            Map<String, Integer> nonTimeline = multiset(clip.poseExpressions());
+            Binding.Range range = binding.ranges.get(clip);
+            Map<String, Integer> nonTimeline = range == null ? multiset(clip.poseExpressions()) : Map.of();
             int index = 0;
             for (String expression : clip.allExpressions()) {
-                boolean timeline = !consume(nonTimeline, expression);
-                ProgramScript script = ProgramScript.compile(expression);
+                boolean timeline = range == null ? !consume(nonTimeline, expression)
+                        : index >= range.start() && index < range.end();
+                ProgramScript script = binding.resolve(expression);
                 sites.add(new Site(clip.resource() + "/expression/" + index++, clipIndex, timeline, false,
-                        script, inspect(script)));
+                        script, binding.summary(script).facts()));
             }
         }
         List<ProgramControllerInput> controllers = model.controllers();
@@ -231,34 +343,34 @@ public final class AnimationProgramAnalyzer {
             for (StateInput state : controller.states()) {
                 List<ProgramScript> values = new ArrayList<>();
                 for (String source : state.onEntry()) {
-                    values.add(ProgramScript.compile(source));
+                    values.add(binding.resolve(source));
                 }
                 for (String source : state.onExit()) {
-                    values.add(ProgramScript.compile(source));
+                    values.add(binding.resolve(source));
                 }
                 for (BlendWeight pair : state.blendWeights()) {
                     if (pair.weight() != null) {
-                        values.add(ProgramScript.compile(pair.weight()));
+                        values.add(binding.resolve(pair.weight()));
                     }
                 }
                 for (Transition pair : state.transitions()) {
                     if (pair.condition() != null) {
-                        values.add(ProgramScript.compile(pair.condition()));
+                        values.add(binding.resolve(pair.condition()));
                     }
                 }
                 for (ProgramScript value : values) {
                     sites.add(new Site("controller/" + index++ + "/" + state.name(), -1, false, true, value,
-                            inspect(value)));
+                            binding.summary(value).facts()));
                 }
             }
         }
         model.functions().forEach((name, source) -> {
-            ProgramScript script = ProgramScript.compile(source);
-            sites.add(new Site("functions/" + name, -1, false, true, script, inspect(script)));
+            ProgramScript script = binding.resolve(source);
+            sites.add(new Site("functions/" + name, -1, false, true, script, binding.summary(script).facts()));
         });
         for (String source : model.externalControls()) {
-            ProgramScript script = ProgramScript.compile(source);
-            sites.add(new Site("gui/" + index++, -1, false, true, script, inspect(script)));
+            ProgramScript script = binding.resolve(source);
+            sites.add(new Site("gui/" + index++, -1, false, true, script, binding.summary(script).facts()));
         }
 
         List<AnimationProgramPlan.Diagnostic> diagnostics = new ArrayList<>();
@@ -270,11 +382,11 @@ public final class AnimationProgramAnalyzer {
             }
             List<ProgramScript> statements = new ArrayList<>();
             for (String line : clip.timelineStatements()) {
-                statements.add(ProgramScript.compile(line));
+                statements.add(binding.resolve(line));
             }
             Scan merged = new Scan();
             for (ProgramScript statement : statements) {
-                merge(merged, inspect(statement));
+                merge(merged, binding.summary(statement).facts());
             }
             List<String> reasons = new ArrayList<>(merged.reasons);
             double period = clip.lengthSeconds();
@@ -302,7 +414,7 @@ public final class AnimationProgramAnalyzer {
                     continue;
                 }
                 try {
-                    for (Expr expr : new ExprParser(statement.source()).parseProgram()) {
+                    for (Expr expr : binding.tree(statement)) {
                         definite(expr, assigned, merged.writes, reasons);
                     }
                 } catch (RuntimeException ignored) {
@@ -330,7 +442,7 @@ public final class AnimationProgramAnalyzer {
                                     && state.onEntry().isEmpty()
                                     && state.onExit().isEmpty()
                                     && !"builtin".equals(state.name())
-                                    && constantOne(pair.weight());
+                                    && constantOne(pair.weight(), binding);
                         }
                     }
                 }
@@ -389,6 +501,7 @@ public final class AnimationProgramAnalyzer {
         List<MolangProgram> result = new ArrayList<>(scripts.size());
         for (ProgramScript script : scripts) {
             MolangProgram program = script.program();
+            if (program == null && script.isConstant()) program = MolangProgram.constant(script.constantValue());
             if (program == null) {
                 throw new IllegalStateException("Accepted program contains an unparsed expression");
             }
@@ -614,11 +727,11 @@ public final class AnimationProgramAnalyzer {
         return a.stream().anyMatch(b::contains);
     }
 
-    private static boolean constantOne(String source) {
+    private static boolean constantOne(String source, Binding binding) {
         if (source == null) {
             return true;
         }
-        ProgramScript value = ProgramScript.compile(source);
+        ProgramScript value = binding.resolve(source);
         if (value.isConstant()) {
             return value.constantValue() == 1.0;
         }
@@ -626,7 +739,7 @@ public final class AnimationProgramAnalyzer {
             return false;
         }
         try {
-            List<Expr> ast = new ExprParser(value.source()).parseProgram();
+            List<Expr> ast = binding.tree(value);
             return ast.size() == 1 && ast.get(0) instanceof LiteralExpr lit
                     && lit.numberValue() != null && lit.numberValue() == 1.0;
         } catch (RuntimeException e) {
@@ -689,7 +802,14 @@ public final class AnimationProgramAnalyzer {
         private final String s;
         private int pos;
 
+        private final Set<Call> calls;
+
         ExprParser(String s) {
+            this(s, null);
+        }
+
+        ExprParser(String s, Set<Call> calls) {
+            this.calls = calls;
             this.s = s;
         }
 
@@ -932,6 +1052,17 @@ public final class AnimationProgramAnalyzer {
                 }
                 if (peek() == ')') {
                     this.pos++;
+                }
+                // A nested call makes its parent dynamic, so completed literal calls
+                // occur in source order even when arguments contain other calls.
+                if (calls != null && !CORE_NATIVE_CALLS.contains(lower)) {
+                    try {
+                        List<MolangValue> values = literalArguments(args);
+                        // Call normalizes case and namespace aliases before deduplication.
+                        if (values != null) calls.add(new Call(ident, values));
+                    } catch (IllegalArgumentException invalidBinding) {
+                        // Binding limits must never affect dependency analysis.
+                    }
                 }
                 return new CallExpr(ident, args);
             }
