@@ -10,29 +10,30 @@ final class MolangPhysics {
     private double lastSeconds;
     private boolean hasClock;
 
+    // A checkpoint shares the ordered filter table until either owner writes.
+    // advance() already builds a private table for its transactional commit.
+    private boolean shared;
+
     MolangPhysics copy() {
         var result = new MolangPhysics();
-        result.lastSeconds = lastSeconds;
-        result.hasClock = hasClock;
-        if (filters != null && !filters.isEmpty()) {
-            var copy = new LinkedHashMap<String, Filter>(Math.max(8, filters.size() * 2));
-            filters.forEach((key, value) -> copy.put(key, value.copy()));
-            result.filters = copy;
-        }
+        result.restoreFrom(this);
         return result;
     }
 
-    /** Restores this live owner-confined physics state from a private savepoint. */
     void restoreFrom(MolangPhysics snapshot) {
-        if (snapshot.filters == null || snapshot.filters.isEmpty()) {
-            if (filters != null) filters.clear();
-        } else {
-            if (filters == null) filters = new LinkedHashMap<>(Math.max(8, snapshot.filters.size() * 2));
-            else filters.clear();
-            snapshot.filters.forEach((key, value) -> filters.put(key, value.copy()));
-        }
+        filters = snapshot.filters;
+        if (filters != null) snapshot.shared = true;
+        shared = filters != null;
         lastSeconds = snapshot.lastSeconds;
         hasClock = snapshot.hasClock;
+    }
+
+    private void detach() {
+        if (!shared) return;
+        var next = new LinkedHashMap<String, Filter>(Math.max(8, filters.size() * 2));
+        filters.forEach((key, value) -> next.put(key, value.copy()));
+        filters = next;
+        shared = false;
     }
 
     void advance(double seconds, ScriptBudget budget) {
@@ -51,6 +52,7 @@ final class MolangPhysics {
                 next.put(entry.getKey(), filter);
             }
             filters = next;
+            shared = false;
         }
         lastSeconds = seconds;
         hasClock = true;
@@ -85,10 +87,15 @@ final class MolangPhysics {
             if (filters == null) filters = new LinkedHashMap<>(8);
             if (filters.size() >= 4096)
                 throw new MolangException(MolangException.Reason.CAPACITY, "Physics filter capacity exhausted");
+            detach();
             old = new Filter(type);
             filters.put(key, old);
             old.set(input, a, b, c);
             return input;
+        }
+        if (shared) {
+            detach();
+            old = filters.get(key);
         }
         old.set(input, a, b, c);
         return finite(old.position);

@@ -97,4 +97,24 @@ class MolangPhysicsTest {
         p.advance(2.3,b);
         assertEquals(value,p.second("spring",5,1,1,1,b));
     }
+
+    @Test void snapshotsIsolateBothWritersAndSurviveRestore() {
+        var b = budget();
+        var live = new MolangPhysics();
+        live.advance(1, b);
+        live.first("x", 2, 1, b);
+        var saved = live.copy();
+        live.first("x", 4, 1, b);
+        saved.first("y", 9, 1, b);
+        assertEquals(5, live.first("y", 5, 1, b));
+        live.advance(2, b);
+        assertEquals(4, live.first("x", 0, 1, b));
+        live.restoreFrom(saved);
+        live.first("x", 7, 1, b);
+        live.advance(2, b);
+        saved.advance(2, b);
+        assertEquals(7, live.first("x", 0, 1, b));
+        assertEquals(2, saved.first("x", 0, 1, b));
+        assertEquals(9, saved.first("y", 0, 1, b));
+    }
 }
