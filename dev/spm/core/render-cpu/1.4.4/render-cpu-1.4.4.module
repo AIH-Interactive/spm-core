@@ -1,0 +1,132 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "render-cpu",
+    "version": "1.4.4",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.4"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "acceleration-api",
+          "version": {
+            "requires": "1.4.4"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "render-cpu-1.4.4.jar",
+          "url": "render-cpu-1.4.4.jar",
+          "size": 36984,
+          "sha512": "b122f40a592232fbe3349dbccafe9c52b407ab42a24e3988e25024c8bab94072395d10f84e4e2a9c315c1fb923ce549c8710afbb4bfd12a11dca13dada73838f",
+          "sha256": "15c3d0997dddad1ae97357acdd7e1f6bbc382e7de578202d71ecd43d5b958025",
+          "sha1": "591b08aa07484ac3e96eadc3c2332eeb5de295bf",
+          "md5": "aa9bff1242ebcf3340b249ed377ea0e4"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.4"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "acceleration-api",
+          "version": {
+            "requires": "1.4.4"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "render-cpu-1.4.4.jar",
+          "url": "render-cpu-1.4.4.jar",
+          "size": 36984,
+          "sha512": "b122f40a592232fbe3349dbccafe9c52b407ab42a24e3988e25024c8bab94072395d10f84e4e2a9c315c1fb923ce549c8710afbb4bfd12a11dca13dada73838f",
+          "sha256": "15c3d0997dddad1ae97357acdd7e1f6bbc382e7de578202d71ecd43d5b958025",
+          "sha1": "591b08aa07484ac3e96eadc3c2332eeb5de295bf",
+          "md5": "aa9bff1242ebcf3340b249ed377ea0e4"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "render-cpu-1.4.4-sources.jar",
+          "url": "render-cpu-1.4.4-sources.jar",
+          "size": 17916,
+          "sha512": "2cb9ee416da61e26ebf1e810eda881a49c557886c8a86ff8cb941cda5b68941bef9aaedf9deb9305ed44f1f8378ed8b61f0fc69077a73c2c3cb710d66d990e9c",
+          "sha256": "4ae54ce38d36e99920011e19ee9ff2c69690b6aaddc4688ecce5dfa72396d6b5",
+          "sha1": "d55808a903b2a52aa3bdb6b54ea45cc882bc7b94",
+          "md5": "f9f9dc9660ab1da32bda555284e5dd8f"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "render-cpu-1.4.4-javadoc.jar",
+          "url": "render-cpu-1.4.4-javadoc.jar",
+          "size": 4174997,
+          "sha512": "0016c22b41d1c41c007daaa0d3ec7dc1ac4b44944704056beba9b85424e93c28351880367947895e05602cf3d85fe87c823d40d32577e15583a410554e455456",
+          "sha256": "4c064a2c3d8706969b2123442f99e58a8e9ade6b74b3e1d2524405a6d1a58271",
+          "sha1": "37be71926300b59b34cb7c5b79b76333a0d192eb",
+          "md5": "f0c734fbb320931d226df9fa0ddbfc94"
+        }
+      ]
+    }
+  ]
+}

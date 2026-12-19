@@ -1,0 +1,139 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-bbmodel",
+    "version": "1.4.4",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.4"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.4"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.4.jar",
+          "url": "format-bbmodel-1.4.4.jar",
+          "size": 80416,
+          "sha512": "e092b854b0978818d7cc1e7c4992a9378dd0ecc30eca0e34d3ad047c74448215adc572b7c12336e761d3083c3f3b420cf2c1d8b563d51c0045cf610105a38dae",
+          "sha256": "1ef2b157157c94acc6c736efb947061c03713f856fa2f0c51892ae047b3a5205",
+          "sha1": "38ade0bb4ac08cb8b87c29264018fe8726806499",
+          "md5": "8169ea45c6ee5c458a16a52af01a1f85"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.4.4"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.4"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.4"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.4.jar",
+          "url": "format-bbmodel-1.4.4.jar",
+          "size": 80416,
+          "sha512": "e092b854b0978818d7cc1e7c4992a9378dd0ecc30eca0e34d3ad047c74448215adc572b7c12336e761d3083c3f3b420cf2c1d8b563d51c0045cf610105a38dae",
+          "sha256": "1ef2b157157c94acc6c736efb947061c03713f856fa2f0c51892ae047b3a5205",
+          "sha1": "38ade0bb4ac08cb8b87c29264018fe8726806499",
+          "md5": "8169ea45c6ee5c458a16a52af01a1f85"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.4-sources.jar",
+          "url": "format-bbmodel-1.4.4-sources.jar",
+          "size": 31480,
+          "sha512": "54554606307ba7f628bee2fd0a4ba4178abdbe1f4ac7f66f07e07049fe664262670a4f4ad1991e6db224e8cedc6ed52b1dd9ce8819443ea0d393e13a2dcba07a",
+          "sha256": "ddb45856ede98782246ce5ce1f5b1df3af2f1d93e24ca2d40f3d30d1ffcc2a4f",
+          "sha1": "39ac0ed830b836be170e29c5a9bfd68f3299f8c8",
+          "md5": "257722cbbbb13887bc3ebb9a9bde58d0"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.4-javadoc.jar",
+          "url": "format-bbmodel-1.4.4-javadoc.jar",
+          "size": 4239400,
+          "sha512": "326e10cf42ba5c9b71fde67184465e8950a55eec15d36d82b1b8a83eaa6b22ce88c6084391318cdacf950cc47e419e28ee2a3117e3fb5aad84459561d555a009",
+          "sha256": "9fa4d3363fed72717f529bba521ac3f33d5a7968dcfab1d6753ddbb0d2d5a06f",
+          "sha1": "d48ac5ac2c401bb4fe77d0c4de4c761d2a851d1c",
+          "md5": "b5aaf62fd5abe7e71fd0144caa7ea50c"
+        }
+      ]
+    }
+  ]
+}
