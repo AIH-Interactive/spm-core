@@ -1,0 +1,153 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "runtime",
+    "version": "1.4.5",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.5"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "acceleration-api",
+          "version": {
+            "requires": "1.4.5"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.5"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "runtime-1.4.5.jar",
+          "url": "runtime-1.4.5.jar",
+          "size": 30489,
+          "sha512": "3107256ce9111c64b273970ebb69671f86c9969d2c03d5d271958cfd0d76c324ee9156ceef462c0e97f6f512275cfd429d53d80e1fcc92c33d3682a425a12e48",
+          "sha256": "56916919a08db29c12fa99f89b18df0cd027e8f6fde807b1b72c2fbd727d4b29",
+          "sha1": "5730c106ae40278069f225033e4b81629090471d",
+          "md5": "fee271b45321daeeeea52a033ead9ce0"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "render-cpu",
+          "version": {
+            "requires": "1.4.5"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.5"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "acceleration-api",
+          "version": {
+            "requires": "1.4.5"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.5"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "runtime-1.4.5.jar",
+          "url": "runtime-1.4.5.jar",
+          "size": 30489,
+          "sha512": "3107256ce9111c64b273970ebb69671f86c9969d2c03d5d271958cfd0d76c324ee9156ceef462c0e97f6f512275cfd429d53d80e1fcc92c33d3682a425a12e48",
+          "sha256": "56916919a08db29c12fa99f89b18df0cd027e8f6fde807b1b72c2fbd727d4b29",
+          "sha1": "5730c106ae40278069f225033e4b81629090471d",
+          "md5": "fee271b45321daeeeea52a033ead9ce0"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "runtime-1.4.5-sources.jar",
+          "url": "runtime-1.4.5-sources.jar",
+          "size": 11509,
+          "sha512": "1914b0a163282923d20c49c9acc544d847db9a004c587d1e1ca5468edd1b6a7b654608f39a1c5f310cfbc64f021216f745b1a73552cb4f587c5877eea99a5fb6",
+          "sha256": "e4524d2b992e94dbc39e9a48f6de8376da98e3536747ae0170c91599cd03c361",
+          "sha1": "c9b1862dd1de96db34a0ba8e398a3055848e4caa",
+          "md5": "b5fd198bb89581ddb2e52a67e08784d4"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "runtime-1.4.5-javadoc.jar",
+          "url": "runtime-1.4.5-javadoc.jar",
+          "size": 4186246,
+          "sha512": "201da91db4efb1af7b14af26ed2aa4c1ec96a1110c79bb08903862603e2a4f3c81ad09b9d2098df651322f50a1672fd6979826808d3a1ca0cb81306ffcddfccc",
+          "sha256": "30c58375c18991ef27478c1b408f1c3042304e7c441fd7d89614dade7372e6fa",
+          "sha1": "8830f8d3e9efa2dd57c0845e4edfdde87c60cde0",
+          "md5": "891cf617cbafb7ea66873c28f74f2e19"
+        }
+      ]
+    }
+  ]
+}

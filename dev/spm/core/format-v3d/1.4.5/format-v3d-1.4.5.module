@@ -1,0 +1,132 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-v3d",
+    "version": "1.4.5",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.5"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-v3d-1.4.5.jar",
+          "url": "format-v3d-1.4.5.jar",
+          "size": 35554,
+          "sha512": "c6f34f9ad17e36dc45569d4a09a1f8ca803f5777a683ad97f3c71bddb61942bbc019cc3f6bb50c630aa08612a26ca108a1e89ce184e525fd1bfda587bf59ed28",
+          "sha256": "159b7c98e8040893abd19dc2c58b245d1ac422732d9bdb5127fee4532e102f6a",
+          "sha1": "84cc5e218829a16dfb8ec04d00e079fa3fe6eb65",
+          "md5": "05aeb69b8df3427cee9c5a39ea7b64be"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "format-ysm",
+          "version": {
+            "requires": "1.4.5"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.4.5"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.5"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-v3d-1.4.5.jar",
+          "url": "format-v3d-1.4.5.jar",
+          "size": 35554,
+          "sha512": "c6f34f9ad17e36dc45569d4a09a1f8ca803f5777a683ad97f3c71bddb61942bbc019cc3f6bb50c630aa08612a26ca108a1e89ce184e525fd1bfda587bf59ed28",
+          "sha256": "159b7c98e8040893abd19dc2c58b245d1ac422732d9bdb5127fee4532e102f6a",
+          "sha1": "84cc5e218829a16dfb8ec04d00e079fa3fe6eb65",
+          "md5": "05aeb69b8df3427cee9c5a39ea7b64be"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-v3d-1.4.5-sources.jar",
+          "url": "format-v3d-1.4.5-sources.jar",
+          "size": 11022,
+          "sha512": "81b59fbce62c9d3cc42fd964a49b3c8aefc7027c44bf4adbd157ba3f0abf343bea04f3db648e849284ab97aa2e9d7079acb0bb28a79857f5a4d0b4740ddc62b6",
+          "sha256": "0a5a7dd71a6c0572dca2c7f363121c027a7f7ea22fb6df71fe19e9fa7db10218",
+          "sha1": "493f5889043cc273daad39fcef75bfd4ea2afac5",
+          "md5": "ef01df1476fc223519f6b95d4dc463a5"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-v3d-1.4.5-javadoc.jar",
+          "url": "format-v3d-1.4.5-javadoc.jar",
+          "size": 4186486,
+          "sha512": "ce722575f72dac910740d8f9a453b4a0645aadea3d911373a22d9fa12323bbcc029ea10e49dabe63e6e009188e78227ba1e2567aeb9317e5cb00dcf3b03407eb",
+          "sha256": "38349db28bed3233528a170db0aaea151fe71884e120e0ee98aa95ed535a70e3",
+          "sha1": "7b8c2ab58e7ca7690bf46ab12a152d1544b42559",
+          "md5": "41e370bc456cac76b195bb470e7fb669"
+        }
+      ]
+    }
+  ]
+}
