@@ -34,6 +34,18 @@ public record BonePose(float[] rotations, float[] translations, float[] scales,
                 new boolean[count], new boolean[count], glow);
     }
     public int boneCount() { return ownHidden.length; }
+    private int component(int bone, int axis) {
+        return java.util.Objects.checkIndex(bone, boneCount()) * 3 + java.util.Objects.checkIndex(axis, 3);
+    }
+
+    public float rotationAt(int bone, int axis) { return rotations[component(bone, axis)]; }
+    public float translationAt(int bone, int axis) { return translations[component(bone, axis)]; }
+    public float scaleAt(int bone, int axis) { return scales[component(bone, axis)]; }
+    public boolean hiddenAt(int bone) { return ownHidden[bone]; }
+    public boolean childrenHiddenAt(int bone) { return childrenHidden[bone]; }
+    public int glowAt(int bone) { return glow[bone]; }
+    public int colorAt(int bone) { return colorsRgba[bone]; }
+
     private static int[] white(int n){int[] values=new int[n];Arrays.fill(values,0xffffffff);return values;}
     @Override public float[] rotations() { return rotations.clone(); }
     @Override public float[] translations() { return translations.clone(); }

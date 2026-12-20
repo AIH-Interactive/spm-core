@@ -61,6 +61,32 @@ public final class BoneEvaluator {
     }
 
     private static BoneMatrices extract(Skeleton skeleton, BonePose pose, float[] rootPose, int root) {
+        BoneWorkspace work = new BoneWorkspace(skeleton.boneCount());
+        fill(skeleton, pose, rootPose, root, work, null);
+        return new BoneMatrices(work.matrices, work.normals, work.visible, work.descendants,
+                work.locators, work.glow, work.colors);
+    }
+
+    public static BoneFrameLease evaluateInto(Skeleton skeleton, BonePose pose, float[] rootPose,
+                                               BoneWorkspace work, CancellationToken token) {
+        return evaluateInto(skeleton, pose, rootPose, -1, work, token);
+    }
+
+    /** Use -1 for the entire skeleton or a local subtree root. */
+    public static BoneFrameLease evaluateInto(Skeleton skeleton, BonePose pose, float[] rootPose,
+                                               int root, BoneWorkspace work, CancellationToken token) {
+        if (root != -1) Objects.checkIndex(root, skeleton.boneCount());
+        synchronized (work) {
+            work.requireFree(skeleton.boneCount());
+            token.check();
+            fill(skeleton, pose, rootPose, root, work, token);
+            token.check();
+            return work.active = new BoneFrameLease(work);
+        }
+    }
+
+    private static void fill(Skeleton skeleton, BonePose pose, float[] rootPose, int root,
+                             BoneWorkspace work, CancellationToken token) {
         int n = skeleton.boneCount();
         if (pose.boneCount() != n) throw new IllegalArgumentException("Pose does not match skeleton");
         float[] outer = rootPose.clone();
@@ -69,22 +95,24 @@ public final class BoneEvaluator {
         if (outer[3] != 0 || outer[7] != 0 || outer[11] != 0 || outer[15] != 1)
             throw new IllegalArgumentException("Root matrix must be affine");
         validateNormal(outer); // Reject a singular or unrepresentable root before traversal.
-        float[] rotations = pose.rotations(), translations = pose.translations(), scales = pose.scales();
-        boolean[] ownHidden = pose.ownHidden(), childrenHidden = pose.childrenHidden();
-        float[] matrices = new float[Math.multiplyExact(n,16)], normals = new float[Math.multiplyExact(n,9)];
-        float[] locators = new float[Math.multiplyExact(n,3)];
-        boolean[] visible = new boolean[n], descendants = new boolean[n], selected = new boolean[n];
-        for (int bone : skeleton.evaluationOrder()) {
+        work.clear();
+        float[] matrices = work.matrices, normals = work.normals, locators = work.locators;
+        boolean[] visible = work.visible, descendants = work.descendants, selected = work.selected;
+        for (int index = 0; index < n; index++) {
+            if (token != null && (index & 255) == 0) token.check();
+            int bone = skeleton.evaluationBoneAt(index);
+            work.glow[bone] = pose.glowAt(bone);
+            work.colors[bone] = pose.colorAt(bone);
             int parent = skeleton.parent(bone);
             selected[bone] = root == -1 || bone == root || parent >= 0 && selected[parent];
             if (!selected[bone]) continue;
             boolean localRoot = bone == root;
             if (!localRoot && parent >= 0 && !descendants[parent]) continue;
             int v = bone * 3;
-            float sxScale = scales[v], syScale = scales[v+1], szScale = scales[v+2];
+            float sxScale = pose.scaleAt(bone, 0), syScale = pose.scaleAt(bone, 1), szScale = pose.scaleAt(bone, 2);
             if (sxScale == 0 || syScale == 0 || szScale == 0) continue;
 
-            double rx = rotations[v], ry = rotations[v+1], rz = rotations[v+2];
+            double rx = pose.rotationAt(bone, 0), ry = pose.rotationAt(bone, 1), rz = pose.rotationAt(bone, 2);
             float px = skeleton.pivot(bone, 0), py = skeleton.pivot(bone, 1), pz = skeleton.pivot(bone, 2);
             float[] parentBase = (localRoot || parent < 0) ? outer : matrices;
             int po = (localRoot || parent < 0) ? 0 : parent * 16;
@@ -98,9 +126,9 @@ public final class BoneEvaluator {
             float w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15;
             if (rx == 0.0 && ry == 0.0 && rz == 0.0) {
                 float l00 = finite(sxScale), l11 = finite(syScale), l22 = finite(szScale);
-                float l30 = finite(((double) px + translations[v])     - (double) l00 * px);
-                float l31 = finite(((double) py + translations[v + 1]) - (double) l11 * py);
-                float l32 = finite(((double) pz + translations[v + 2]) - (double) l22 * pz);
+                float l30 = finite(((double) px + pose.translationAt(bone, 0))     - (double) l00 * px);
+                float l31 = finite(((double) py + pose.translationAt(bone, 1)) - (double) l11 * py);
+                float l32 = finite(((double) pz + pose.translationAt(bone, 2)) - (double) l22 * pz);
 
                 w0  = finite((double)p0*l00); w1  = finite((double)p1*l00); w2  = finite((double)p2*l00); w3  = finite((double)p3*l00);
                 w4  = finite((double)p4*l11); w5  = finite((double)p5*l11); w6  = finite((double)p6*l11); w7  = finite((double)p7*l11);
@@ -124,9 +152,9 @@ public final class BoneEvaluator {
                 float l21 = finite((sz * sy * cx - cz * sx) * szScale);
                 float l22 = finite((cy * cx) * szScale);
 
-                float l30 = finite((((double) px + translations[v])     - (double) l00 * px) - (double) l10 * py - (double) l20 * pz);
-                float l31 = finite((((double) py + translations[v + 1]) - (double) l01 * px) - (double) l11 * py - (double) l21 * pz);
-                float l32 = finite((((double) pz + translations[v + 2]) - (double) l02 * px) - (double) l12 * py - (double) l22 * pz);
+                float l30 = finite((((double) px + pose.translationAt(bone, 0))     - (double) l00 * px) - (double) l10 * py - (double) l20 * pz);
+                float l31 = finite((((double) py + pose.translationAt(bone, 1)) - (double) l01 * px) - (double) l11 * py - (double) l21 * pz);
+                float l32 = finite((((double) pz + pose.translationAt(bone, 2)) - (double) l02 * px) - (double) l12 * py - (double) l22 * pz);
 
                 w0 = finite((double)p0*l00 + (double)p4*l01 + (double)p8*l02);
                 w1 = finite((double)p1*l00 + (double)p5*l01 + (double)p9*l02);
@@ -155,8 +183,8 @@ public final class BoneEvaluator {
             matrices[dst+12] = w12; matrices[dst+13] = w13; matrices[dst+14] = w14; matrices[dst+15] = w15;
 
             writeNormal(w0, w4, w8, w1, w5, w9, w2, w6, w10, normals, bone * 9);
-            visible[bone] = !ownHidden[bone];
-            descendants[bone] = !childrenHidden[bone];
+            visible[bone] = !pose.hiddenAt(bone);
+            descendants[bone] = !pose.childrenHiddenAt(bone);
             // Anchor in the PARENT frame: the bone own animated translation is deliberately excluded,
             // matching YSM locator writer (translate(pivotX - animTx, pivotY + animTy, ...)). Reporting
             // pivot + ownPosition makes every follower loop that closes over its own bone_pivot_abs
@@ -165,7 +193,6 @@ public final class BoneEvaluator {
             locators[v + 1] = finite((double)p13 + (double)p1*px + (double)p5*py + (double)p9*pz);
             locators[v + 2] = finite((double)p14 + (double)p2*px + (double)p6*py + (double)p10*pz);
         }
-        return new BoneMatrices(matrices,normals,visible,descendants,locators,pose.glow(),pose.colorsRgba());
     }
 
     private static void validateNormal(float[] matrix) {

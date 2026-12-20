@@ -55,5 +55,6 @@ public final class Skeleton {
     }
     public int[] parents() { return parents.clone(); }
     public float[] pivots() { return pivots.clone(); }
+    public int evaluationBoneAt(int index) { return order[index]; }
     public int[] evaluationOrder() { return order.clone(); }
 }

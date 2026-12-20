@@ -45,6 +45,7 @@ public record ModelDocument(String identity, String sourceFormat, Skeleton skele
             }
         }
         @Override public float[] uvs() { return uvs.clone(); }
+        public int indexCount() { return indices.length; }
         @Override public int[] indices() { return indices.clone(); }
     }
     public record Face(int boneIndex, int cubeIndex, int firstVertex, String direction, boolean mirrored) {
