@@ -145,7 +145,12 @@ public final class AnimationProgramAnalyzer {
             boolean timeline,
             boolean control,
             ProgramScript value,
-            Facts facts) {
+            Facts facts,
+            String unknownReason) {
+        Site(String resource, int clipIndex, boolean timeline, boolean control, ProgramScript value, Facts facts) {
+            this(resource, clipIndex, timeline, control, value, facts, facts.unknownEffect()
+                    ? resource + ": unknown effects prevent proving ownership" : null);
+        }
     }
 
     /** Inspects one expression source; {@code null} is an unknown binding, not a constant zero. */
@@ -247,9 +252,7 @@ public final class AnimationProgramAnalyzer {
         Set<String> assigned = new HashSet<>();
         try {
             List<Expr> ast = new ExprParser(script.source()).parseProgram();
-            for (Expr expr : ast) {
-                definite(expr, assigned, state, reasons);
-            }
+            Proof.of(ast).apply(assigned, state, reasons);
             if (!assigned.containsAll(state)) {
                 reasons.add("outputs not overwritten on every step");
             }
@@ -269,13 +272,13 @@ public final class AnimationProgramAnalyzer {
         return bind(model, modelId, logger, new Binding());
     }
 
-    /** Per-assembly script table. Discard after binding to release the structural trees.
+    /** Per-assembly script table. Structural trees never escape the script scan.
      * Registered keys stand in for source strings in model inputs and may distinguish
      * different compilation outcomes for identical text. Never share across threads. */
     public static final class Binding {
         private final Map<String, ProgramScript> scripts = new HashMap<>();
         private final Map<ProgramScript, Analysis> summaries = new HashMap<>();
-        private final Map<ProgramScript, List<Expr>> trees = new HashMap<>();
+        private final Map<ProgramScript, Proof> proofs = new HashMap<>();
 
         public void register(String key, String source, MolangProgram program, String failure,
                              boolean constant, double value) {
@@ -308,14 +311,14 @@ public final class AnimationProgramAnalyzer {
                 List<Expr> tree = new ArrayList<>();
                 Set<Call> calls = new LinkedHashSet<>();
                 Facts facts = analyze(value, calls, tree);
-                trees.put(value, tree);
+                proofs.put(value, Proof.of(tree));
                 return new Analysis(facts, List.copyOf(calls));
             });
         }
 
-        private List<Expr> tree(ProgramScript script) {
+        private Proof proof(ProgramScript script) {
             summary(script);
-            return trees.get(script);
+            return proofs.get(script);
         }
     }
 
@@ -323,6 +326,7 @@ public final class AnimationProgramAnalyzer {
         Objects.requireNonNull(model, "model");
         Objects.requireNonNull(logger, "logger");
         List<Site> sites = new ArrayList<>();
+        Intersections intersections = new Intersections();
         List<ProgramClipInput> clips = model.clips();
         for (int clipIndex = 0; clipIndex < clips.size(); clipIndex++) {
             ProgramClipInput clip = clips.get(clipIndex);
@@ -413,13 +417,7 @@ public final class AnimationProgramAnalyzer {
                 if (!statement.parsedSuccessfully()) {
                     continue;
                 }
-                try {
-                    for (Expr expr : binding.tree(statement)) {
-                        definite(expr, assigned, merged.writes, reasons);
-                    }
-                } catch (RuntimeException ignored) {
-                    // A statement the structural walk cannot parse is already a parse-failure reason.
-                }
+                binding.proof(statement).apply(assigned, merged.writes, reasons);
             }
             if (!assigned.containsAll(merged.writes)) {
                 reasons.add("outputs not overwritten on every step");
@@ -453,14 +451,14 @@ public final class AnimationProgramAnalyzer {
 
             List<ProgramScript> poses = new ArrayList<>();
             for (Site site : sites) {
-                boolean own = site.clipIndex() == clipIndex && site.timeline();
-                boolean dependent = intersects(merged.writes, site.facts().reads())
-                        || intersects(merged.writes, site.facts().writes())
-                        || intersects(merged.nodes, site.facts().physicsNodes());
-                if (site.facts().unknownEffect() && !own) {
-                    reasons.add(site.resource() + ": unknown effects prevent proving ownership");
+                if (site.clipIndex() == clipIndex && site.timeline()) continue;
+                boolean dependent = intersections.intersects(merged.writes, site.facts().reads())
+                        || intersections.intersects(merged.writes, site.facts().writes())
+                        || intersections.intersects(merged.nodes, site.facts().physicsNodes());
+                if (site.facts().unknownEffect()) {
+                    reasons.add(site.unknownReason());
                 }
-                if (!dependent || own) {
+                if (!dependent) {
                     continue;
                 }
                 if (!site.control() && site.clipIndex() != clipIndex) {
@@ -477,7 +475,9 @@ public final class AnimationProgramAnalyzer {
                     poses.add(site.value());
                 }
             }
-            reasons = new ArrayList<>(new LinkedHashSet<>(reasons));
+            // Compact in place, preserving first occurrence and diagnostic order.
+            Set<String> seen = new HashSet<>(reasons.size());
+            reasons.removeIf(reason -> !seen.add(reason));
             var diagnostic = new AnimationProgramPlan.Diagnostic(
                     clip.resource(), period, merged.reads, merged.writes,
                     merged.nodes, AnimationProgramPlan.Phase.TIMELINE_START, reasons);
@@ -638,24 +638,47 @@ public final class AnimationProgramAnalyzer {
         }
     }
 
-    private static void definite(Expr expr, Set<String> assigned, Set<String> state, List<String> reasons) {
+    /** Ordered reads before a guaranteed write, plus unconditional outputs.
+     * A null entry denotes an early return at its original diagnostic position.
+     * Only these facts cross statement boundaries, never Expr nodes. */
+    private record Proof(Set<String> writes, Set<String> required, boolean one) {
+        static Proof of(List<Expr> tree) {
+            Set<String> writes = new HashSet<>();
+            Set<String> required = new LinkedHashSet<>();
+            for (Expr expr : tree) definite(expr, writes, required);
+            boolean one = tree.size() == 1 && tree.get(0) instanceof LiteralExpr lit
+                    && lit.numberValue() != null && lit.numberValue() == 1.0;
+            return new Proof(writes.isEmpty() ? Set.of() : writes, required.isEmpty() ? Set.of() : required, one);
+        }
+
+        void apply(Set<String> assigned, Set<String> state, List<String> reasons) {
+            for (String name : required) {
+                if (name == null) reasons.add("early return in state program");
+                else if (state.contains(name) && !assigned.contains(name))
+                    reasons.add("unverified history/accumulator recovery: " + name);
+            }
+            assigned.addAll(writes);
+        }
+    }
+
+    private static void definite(Expr expr, Set<String> assigned, Set<String> required) {
         if (expr instanceof LiteralExpr || expr instanceof ThisExpr) {
             return;
         }
         if (expr instanceof ReturnExpr ret) {
-            reasons.add("early return in state program");
-            definite(ret.value(), assigned, state, reasons);
+            required.add(null);
+            definite(ret.value(), assigned, required);
             return;
         }
         if (expr instanceof VarExpr varExpr) {
             String name = scopedVarName(varExpr.symbol().toLowerCase(Locale.ROOT));
-            if (name != null && state.contains(name) && !assigned.contains(name)) {
-                reasons.add("unverified history/accumulator recovery: " + name);
+            if (name != null && !assigned.contains(name)) {
+                required.add(name);
             }
             return;
         }
         if (expr instanceof AssignExpr assign) {
-            definite(assign.right(), assigned, state, reasons);
+            definite(assign.right(), assigned, required);
             if (assign.left() instanceof VarExpr varExpr) {
                 String name = scopedVarName(varExpr.symbol().toLowerCase(Locale.ROOT));
                 if (name != null) {
@@ -665,40 +688,37 @@ public final class AnimationProgramAnalyzer {
             return;
         }
         if (expr instanceof BinaryExpr binary) {
-            definite(binary.left(), assigned, state, reasons);
-            Set<String> right = new HashSet<>(assigned);
-            definite(binary.right(), right, state, reasons);
-            if (!binary.shortCircuit()) {
-                assigned.addAll(right);
-            }
+            definite(binary.left(), assigned, required);
+            // Only conditional RHS writes need isolation.
+            definite(binary.right(), binary.shortCircuit() ? new HashSet<>(assigned) : assigned, required);
             return;
         }
         if (expr instanceof PropertyExpr property) {
-            definite(property.owner(), assigned, state, reasons);
+            definite(property.owner(), assigned, required);
             return;
         }
         if (expr instanceof UnaryExpr unary) {
-            definite(unary.expr(), assigned, state, reasons);
+            definite(unary.expr(), assigned, required);
             return;
         }
         if (expr instanceof BlockExpr block) {
             for (Expr child : block.statements()) {
-                definite(child, assigned, state, reasons);
+                definite(child, assigned, required);
             }
             return;
         }
         if (expr instanceof ArrowExpr arrow) {
-            definite(arrow.left(), assigned, state, reasons);
-            definite(arrow.right(), assigned, state, reasons);
+            definite(arrow.left(), assigned, required);
+            definite(arrow.right(), assigned, required);
             return;
         }
         if (expr instanceof TernaryExpr ternary) {
-            definite(ternary.cond(), assigned, state, reasons);
+            definite(ternary.cond(), assigned, required);
             Set<String> a = new HashSet<>(assigned);
             Set<String> b = new HashSet<>(assigned);
-            definite(ternary.whenTrue(), a, state, reasons);
+            definite(ternary.whenTrue(), a, required);
             if (ternary.whenFalse() != null) {
-                definite(ternary.whenFalse(), b, state, reasons);
+                definite(ternary.whenFalse(), b, required);
             }
             a.retainAll(b);
             assigned.addAll(a);
@@ -706,7 +726,7 @@ public final class AnimationProgramAnalyzer {
         }
         if (expr instanceof CallExpr call) {
             for (Expr arg : call.args()) {
-                definite(arg, assigned, state, reasons);
+                definite(arg, assigned, required);
             }
         }
     }
@@ -723,8 +743,22 @@ public final class AnimationProgramAnalyzer {
         return null;
     }
 
-    private static boolean intersects(Set<String> a, Set<String> b) {
-        return a.stream().anyMatch(b::contains);
+    /** Used only after each scan has finished merging its symbols. The same immutable
+     * site sets and completed clip sets are probed millions of times during binding.
+     * Snapshot the smaller side once by identity, without hashing the set contents. */
+    private static final class Intersections {
+        private final Map<Set<String>, String[]> symbols = new java.util.IdentityHashMap<>();
+
+        boolean intersects(Set<String> a, Set<String> b) {
+            if (a.isEmpty() || b.isEmpty()) return false;
+            Set<String> smaller = a.size() <= b.size() ? a : b;
+            Set<String> larger = smaller == a ? b : a;
+            String[] names = symbols.computeIfAbsent(smaller, set -> set.toArray(String[]::new));
+            for (String name : names) {
+                if (larger.contains(name)) return true;
+            }
+            return false;
+        }
     }
 
     private static boolean constantOne(String source, Binding binding) {
@@ -738,13 +772,7 @@ public final class AnimationProgramAnalyzer {
         if (!value.parsedSuccessfully()) {
             return false;
         }
-        try {
-            List<Expr> ast = binding.tree(value);
-            return ast.size() == 1 && ast.get(0) instanceof LiteralExpr lit
-                    && lit.numberValue() != null && lit.numberValue() == 1.0;
-        } catch (RuntimeException e) {
-            return false;
-        }
+        return binding.proof(value).one();
     }
 
     private static void merge(Scan into, Facts facts) {

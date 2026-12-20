@@ -306,4 +306,30 @@ final class AnimationProgramAnalyzerTest {
         assertTrue(reasons.contains("expression/0") && reasons.contains("expression/2"), reasons);
         assertFalse(reasons.contains("expression/1"), reasons);
     }
+
+    @Test
+    void statementProofComposesInTimelineOrderWithoutLeakingBetweenClips() {
+        var binding = new AnimationProgramAnalyzer.Binding();
+        var controllers = fixture("motion", "x", "v.x=1;").model().controllers();
+        var lines = List.of("v.x=1;", "v.x=v.x+1;");
+        for (boolean reversed : List.of(false, true, false)) {
+            var ordered = reversed ? List.of(lines.get(1), lines.get(0)) : lines;
+            var clip = new ProgramClipInput("main/motion", "motion", .05, CodedLoopMode.LOOP,
+                    false, false, false, ordered, ordered, List.of());
+            var model = new ProgramModelInput(List.of(clip), controllers, Map.of(), List.of());
+            var diagnostic = AnimationProgramAnalyzer.bind(model, "test", ProgramLogger.noop(), binding)
+                    .diagnostics().get(0);
+            assertEquals(!reversed, diagnostic.accepted(), diagnostic::toString);
+            if (reversed) assertTrue(diagnostic.reasons().contains("unverified history/accumulator recovery: x"));
+        }
+    }
+
+    @Test
+    void shortCircuitWritesDoNotDominateFollowingReads() {
+        var failures = AnimationProgramAnalyzer.definiteOverwrites(
+                "q.is_on_ground && (v.x=1);v.y=v.x;v.x=2;", Set.of("x", "y"));
+        assertEquals(List.of("unverified history/accumulator recovery: x"), failures);
+        assertTrue(AnimationProgramAnalyzer.definiteOverwrites(
+                "(v.x=1)+(v.y=v.x);", Set.of("x", "y")).isEmpty());
+    }
 }
