@@ -1,0 +1,28 @@
+{
+  "modelId": "axis",
+  "textureSize": [
+    16,
+    16
+  ],
+  "bones": [
+    {
+      "id": "base",
+      "boxes": [
+        {
+          "coordinates": [
+            0,
+            -2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "textureOffset": [
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

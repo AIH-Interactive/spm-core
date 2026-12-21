@@ -3,6 +3,8 @@ package dev.spm.core.parser;
 import dev.spm.core.api.*;
 import dev.spm.core.format.cpm.CpmRemakeAdapter;
 import dev.spm.core.format.cpm.CpmLegacyAdapter;
+import dev.spm.core.format.cpm.CpmBinaryAdapter;
+import dev.spm.core.format.cpm.CpmArchiveAdapter;
 import dev.spm.core.format.cpm.CpmProjectAdapter;
 import dev.spm.core.format.mxc.MxcModelAdapter;
 import dev.spm.core.format.bbmodel.BbmodelModelAdapter;
@@ -46,6 +48,8 @@ public final class SpmModelParser implements ModelImporter {
         addIfAbsent(registered, CpmRemakeAdapter.class, CpmRemakeAdapter::new);
         addIfAbsent(registered, CpmLegacyAdapter.class, CpmLegacyAdapter::new);
         addIfAbsent(registered, CpmProjectAdapter.class, CpmProjectAdapter::new);
+        addIfAbsent(registered, CpmArchiveAdapter.class, CpmArchiveAdapter::new);
+        addIfAbsent(registered, CpmBinaryAdapter.class, CpmBinaryAdapter::new);
         var ids=new HashSet<String>();
         for(var adapter:registered){
             if(!adapter.formatId().matches("[a-z][a-z0-9-]{0,63}")||!ids.add(adapter.formatId()))
@@ -75,7 +79,10 @@ public final class SpmModelParser implements ModelImporter {
                 // than asking the resolver for a second stream it may not be able to produce.
                 ResourceResolver replay=key->key.equals(request.source().entry())
                         ?new ByteArrayInputStream(bytes):request.source().resolver().open(key);
-                var source=new ModelSource(request.source().identity(),request.source().entry(),replay);
+                ResourceResolver replayDomain = replay;
+                if (request.source().resolver() instanceof ResourceCatalog catalog)
+                    replayDomain = ResourceCatalog.of(catalog.entries(),replay);
+                var source=new ModelSource(request.source().identity(),request.source().entry(),replayDomain);
                 var replayRequest=new ImportRequest(source,request.hint(),request.policy(),request.budget(),
                         request.cancellation(),request.sourceProfile(),request.actionProfile());
                 var adapter=select(request,replayRequest,bytes);

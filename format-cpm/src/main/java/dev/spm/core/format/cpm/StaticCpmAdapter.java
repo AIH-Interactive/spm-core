@@ -26,7 +26,8 @@ abstract class StaticCpmAdapter implements ModelFormatAdapter {
             request.cancellation().check();
             for (var ticket : quota.transfer()) tx.retain(ticket);
             tx.add("main",document);
-            return tx.finish();
+            // Old hosts exhaustively switch on ModelSourceKind. The specific ID lives in sourceFormat.
+            return tx.finish(new ModelSummary(ModelSourceKind.UNKNOWN,AnimationCapabilities.unprobed(),1,java.util.Set.of()));
         } catch (ModelImportException e) {
             throw e;
         } catch (DecodeLimitException e) {

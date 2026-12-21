@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "elements": [
+    {
+      "id": "head",
+      "show": true,
+      "children": [
+        {
+          "name": "box",
+          "offset": {
+            "x": -2,
+            "y": 0,
+            "z": 0
+          },
+          "size": {
+            "x": 2,
+            "y": 2,
+            "z": 2
+          },
+          "texture": true,
+          "textureSize": 1,
+          "u": 0,
+          "v": 0
+        }
+      ]
+    }
+  ]
+}

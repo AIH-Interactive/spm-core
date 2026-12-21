@@ -6,7 +6,6 @@ import dev.spm.core.format.common.*;
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.util.*;
-import java.util.zip.*;
 import static dev.spm.core.format.cpm.StaticBoxes.*;
 
 /** Static version-one project reader. Archive contents stay within the model's resource domain. */
@@ -30,7 +29,7 @@ public final class CpmProjectAdapter extends StaticCpmAdapter {
         var source = request.source();
         var files = new HashMap<String,byte[]>();
         try (var snapshot = InputSnapshot.read(request,source.entry(),source.resolver())) {
-            unpack(snapshot.bytes(),files,quota);
+            CpmArchiveAdapter.unpack(snapshot.bytes(),files,quota,true);
         } catch (InputSnapshot.InputLimitException e) {
             throw CpmPackage.failure(source.entry(),ImportErrorCode.INPUT_LIMIT,e.getMessage(),e);
         }
@@ -61,43 +60,6 @@ public final class CpmProjectAdapter extends StaticCpmAdapter {
             return new ByteArrayInputStream(files.get("skin.png"));
         });
         return geometry.finish(source.identity(),formatId(),root);
-    }
-
-    private static void unpack(byte[] data, Map<String,byte[]> files, BoundedJson.Quota quota) throws IOException {
-        // ZipInputStream alone also accepts a truncated archive with no central directory.
-        boolean complete = false;
-        for (int i=data.length-22; i>=Math.max(0,data.length-65557); i--) {
-            if (data[i]==80 && data[i+1]==75 && data[i+2]==5 && data[i+3]==6 &&
-                    data.length-i-22==((data[i+20]&255) | (data[i+21]&255)<<8)) {
-                complete = true;
-                break;
-            }
-        }
-        if (!complete) throw new IOException("Missing project archive end");
-        quota.charge(16384);
-        var names = new HashSet<String>();
-        byte[] buf = new byte[8192];
-        try (var zip = new ZipInputStream(new ByteArrayInputStream(data))) {
-            for (ZipEntry entry; (entry=zip.getNextEntry())!=null;) {
-                quota.cancellation.check();
-                if (names.size()>=quota.policy.maxEntries())
-                    throw new DecodeLimitException(ImportErrorCode.RESOURCE_LIMIT,"Project entry limit");
-                String name = entry.getName();
-                if (name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>quota.policy.maxStringBytes())
-                    throw new DecodeLimitException(ImportErrorCode.STRING_LIMIT,"Project entry name too long");
-                if (entry.isDirectory()) name = name.substring(0,name.length()-1);
-                name = new ResourceKey(name).path();
-                quota.charge(256L+4L*name.length());
-                if (!names.add(name.toLowerCase(Locale.ROOT))) throw new IOException("Duplicate project entry");
-                boolean keep = !entry.isDirectory() && (name.equals("config.json") || name.equals("skin.png"));
-                var output = keep ? new ByteArrayOutputStream() : null;
-                for (int n; (n=zip.read(buf))!=-1;) {
-                    quota.charge((keep ? 4L : 1L)*n);
-                    if (keep) output.write(buf,0,n);
-                }
-                if (keep) files.put(name,output.toByteArray());
-            }
-        }
     }
 
     private static void children(JsonObject node, String parent, double[] base, StaticBoxes boxes,

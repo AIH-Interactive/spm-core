@@ -5,9 +5,9 @@
     {
       "repository": "https://github.com/tom5454/CustomPlayerModels",
       "commit": "8cdeda452a431adf7936911dafc8efdba41ac2e9",
-      "use": "Project version and JSON field semantics only, independently implemented static reader",
+      "use": "Project fields, model container framing, cube layout and skin channel mask semantics, independent readers",
       "topLevelLicense": "MIT",
-      "scope": "CustomPlayerModels/src/shared/java/com/tom/cpm/shared/editor/project, no game bindings or assets"
+      "scope": "CustomPlayerModels/src/shared: editor/project, io, parts, model, definition and free_space_template channel positions only. No artwork, game bindings or upstream implementations bundled."
     },
     {
       "repository": "https://github.com/YesSteveModel/YesSteveModel",

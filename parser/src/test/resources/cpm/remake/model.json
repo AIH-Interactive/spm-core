@@ -1,0 +1,10 @@
+{
+  "skeleton": {
+    "type": "biped"
+  },
+  "parts": [
+    {
+      "name": "body.json"
+    }
+  ]
+}

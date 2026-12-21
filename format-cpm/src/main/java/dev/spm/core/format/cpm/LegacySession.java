@@ -1,0 +1,184 @@
+package dev.spm.core.format.cpm;
+
+import dev.spm.core.api.*;
+import dev.spm.core.api.ModelDocument.*;
+import java.util.*;
+import java.util.function.ToDoubleFunction;
+
+/** Per-instance Legacy expression state. Call once per logical tick, then resample with the same tick. */
+public final class LegacySession implements AutoCloseable {
+    private final ModelAsset.Lease lease;
+    private final ResourceBudget.Reservation reservation;
+    private final Map<String,ScalarExpression.Node> variables = new LinkedHashMap<>();
+    private final Map<String,ScalarExpression.Node> updates = new LinkedHashMap<>();
+    private final Set<String> flags = new HashSet<>();
+    private final Map<String,ScalarExpression.Node> compiled = new HashMap<>();
+    private Map<String,Double> current = new LinkedHashMap<>(), previous;
+    private long last;
+    private boolean started,closed;
+    private Map<Integer,Spring> springs = Map.of();
+    private record Spring(double position,double velocity) {
+        Spring advance(double target,double[] params,int axis) {
+            double force=(target-position)*(params[0]+params[1])/16;
+            double drag=Math.max(0,Math.min(1,params[2]));
+            double v=(velocity+force-(axis==1?params[4]/20:0))*drag;
+            return new Spring(ScalarExpression.finite(position+v/20),v);
+        }
+    }
+
+    public LegacySession(ModelAsset asset,ResourceBudget budget) {
+        lease=asset.acquire();
+        try {
+            var doc=lease.document();
+            if (!doc.sourceFormat().equals("cpm-legacy")) throw new IllegalArgumentException("Expected Legacy");
+            var root=doc.metadata();
+            long credits=1024L+512L*doc.skeleton().boneCount();
+            for (String field : List.of("variables","tickVars","bones"))
+                credits=Math.addExact(credits,estimate(root.get(field)));
+            reservation=budget.reserve(credits);
+            try {
+                if (root.get("variables") instanceof JsonObject vars)
+                    vars.values().forEach((name,value)->variables.put(name,compile(value)));
+                if (root.get("tickVars") instanceof JsonObject ticks) {
+                    for (var item : ticks.values().entrySet()) {
+                        String key=item.getKey();
+                        if (!(item.getValue() instanceof JsonArray a) || a.values().size()!=3 ||
+                                !(a.values().get(0) instanceof JsonString type))
+                            throw new IllegalArgumentException("Invalid tick variable "+key);
+                        if (type.value().equalsIgnoreCase("bool") || type.value().equalsIgnoreCase("boolean"))
+                            flags.add(key);
+                        double initial=compile(a.values().get(1)).eval(k->current.getOrDefault(k,0d));
+                        current.put(key,normalize(key,initial));
+                        updates.put(key,compile(a.values().get(2)));
+                    }
+                }
+                previous=current;
+            } catch (RuntimeException | Error e) { reservation.close(); throw e; }
+        } catch (RuntimeException | Error e) { lease.close(); throw e; }
+    }
+
+    private static long estimate(JsonValue value) {
+        long bytes=128;
+        if (value instanceof JsonString s) bytes+=64L*s.value().length();
+        if (value instanceof JsonArray a) for(var item:a.values()) bytes=Math.addExact(bytes,estimate(item));
+        if (value instanceof JsonObject obj) for(var item:obj.values().values()) bytes=Math.addExact(bytes,estimate(item));
+        return bytes;
+    }
+
+    private double normalize(String name,double value) { return flags.contains(name)?(value!=0?1:0):value; }
+    private ScalarExpression.Node compile(JsonValue value) {
+        if (value instanceof JsonNumber n) return ctx->n.value();
+        if (value instanceof JsonBoolean b) return ctx->b.value()?1:0;
+        if (value instanceof JsonString s) return compiled.computeIfAbsent(s.value(),ScalarExpression::compile);
+        throw new IllegalArgumentException("Expected scalar expression");
+    }
+
+    private double channel(JsonValue value,double fallback,ToDoubleFunction<String> env) {
+        return value==null?fallback:compile(value).eval(env);
+    }
+    private double axis(JsonObject obj,String key,int axis,double fallback,ToDoubleFunction<String> env) {
+        if (obj.get(key)==null) return fallback;
+        if (!(obj.get(key) instanceof JsonArray a) || a.values().size()!=3)
+            throw new IllegalArgumentException("Expected 3 components for "+key);
+        return channel(a.values().get(axis),fallback,env);
+    }
+    private static int rgba(double channel) { return (int)Math.round(Math.max(0,Math.min(1,channel))*255); }
+
+    public synchronized BonePose sample(long tick,double partial,Map<String,Double> inputs,CancellationToken token) {
+        if (closed) throw new IllegalStateException("Closed Legacy session");
+        if (!Double.isFinite(partial) || partial<0 || partial>1 || (started && tick<last))
+            throw new IllegalArgumentException("Invalid sample time");
+        token.check();
+        boolean advance=!started || tick!=last;
+        var old=advance?current:previous;
+        var next=new LinkedHashMap<>(current);
+        var nextSprings=new HashMap<>(springs);
+        var env=new HashMap<String,Double>(inputs);
+        ToDoubleFunction<String> get=name->env.getOrDefault(name,0d);
+        current.forEach((k,v)->{
+            env.put(k,v);
+            env.put("tvl."+k,previous.get(k));
+            env.put("tvc."+k,v);
+            env.put("tv."+k,v);
+        });
+        if (advance) variables.forEach((key,node)->{ token.check(); env.put(key,node.eval(get)); });
+        if (advance) updates.forEach((key,node)->{
+            token.check();
+            double v=normalize(key,node.eval(get));
+            next.put(key,v);
+            env.put(key,v);
+            env.put("tvc."+key,v);
+        });
+        next.forEach((key,v)->{
+            env.put("tvl."+key,old.get(key));
+            env.put("tv."+key,flags.contains(key)?v:old.get(key)+(v-old.get(key))*partial);
+        });
+        variables.forEach((key,node)->{ token.check(); env.put(key,node.eval(get)); });
+        var doc=lease.document();
+        var skeleton=doc.skeleton();
+        var bones=((JsonArray)doc.metadata().get("bones")).values();
+        int n=skeleton.boneCount();
+        float[] r=new float[n*3],t=new float[n*3],s=new float[n*3];
+        int[] glow=new int[n],colors=new int[n];
+        boolean[] hidden=new boolean[n];
+        for (int i=0;i<n;i++) {
+            token.check();
+            if (i>=bones.size()) {
+                String prefix="anchor."+skeleton.names().get(i)+".";
+                for(int j=0;j<3;j++) {
+                    s[i*3+j]=1;
+                    r[i*3+j]=(float)get.applyAsDouble(prefix+"rotation."+"xyz".charAt(j));
+                    t[i*3+j]=(float)get.applyAsDouble(prefix+"position."+"xyz".charAt(j));
+                }
+                colors[i]=-1;
+                glow[i]=255;
+                continue;
+            }
+            var bone=(JsonObject)bones.get(i);
+            int parent=skeleton.parent(i);
+            for (int j=0;j<3;j++) {
+                double bind=skeleton.pivot(i,j)-(parent<0?0:skeleton.pivot(parent,j));
+                t[i*3+j]=(float)(axis(bone,"position",j,0,get)*(j==2?1:-1)/16-bind);
+                r[i*3+j]=(float)Math.toRadians(axis(bone,"rotation",j==2?2:1-j,0,get));
+                s[i*3+j]=(float)axis(bone,"scale",j,1,get);
+                colors[i]|=rgba(axis(bone,"color",j,1,get))<<(8*j);
+            }
+            if (bone.get("physics") instanceof JsonArray physics && !physics.values().isEmpty()) {
+                if (physics.values().size()!=5) throw new IllegalArgumentException("Expected five physics channels");
+                double[] params=new double[5];
+                for(int k=0;k<5;k++) params[k]=channel(physics.values().get(k),0,get);
+                for(int j=0;j<3;j++) {
+                    int index=3*i+j;
+                    var state=springs.getOrDefault(index,new Spring(t[index],0));
+                    if (advance) state=state.advance(t[index],params,j);
+                    nextSprings.put(index,state);
+                    t[index]=(float)state.position();
+                }
+            }
+            colors[i]|=rgba(channel(bone.get("alpha"),1,get))<<24;
+            hidden[i]=channel(bone.get("visible"),1,get)==0;
+            glow[i]=channel(bone.get("emissive"),0,get)!=0?15:255;
+        }
+        var frame=new BonePose(r,t,s,hidden,new boolean[n],glow,colors);
+        token.check();
+        previous=old;
+        current=next;
+        springs=nextSprings;
+        last=tick;
+        started=true;
+        return frame;
+    }
+
+    @Override public synchronized void close() {
+        if (closed) return;
+        closed=true;
+        compiled.clear();
+        variables.clear();
+        updates.clear();
+        flags.clear();
+        previous=current=Map.of();
+        springs=Map.of();
+        lease.close();
+        reservation.close();
+    }
+}

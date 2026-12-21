@@ -34,12 +34,16 @@ final class CpmImportTest {
 
     @Test void remakeCombinesPartsAndRemapsEveryIndex() throws Exception {
         try (var result = parse("""
-                {"skeleton":{"type":"biped"},"parts":[{"name":"a.json","texture":"a.png"},
+                {"skeleton":{"type":"biped","left_arm":["root"],"right_arm":["1/tip"]},"parts":[{"name":"a.json","texture":"a.png"},
                 {"name":"b.geo.json","texture":"b.png","double_face":true}]}
                 """)) {
             assertEquals(1,result.models().size());
             var doc = result.models().get(0).asset().document();
             assertEquals("cpm-remake",doc.sourceFormat());
+            var definition = dev.spm.core.format.cpm.CpmDefinition.from(doc);
+            assertEquals(Set.of(0,1,2,3),definition.leftArm());
+            assertEquals(Set.of(3),definition.rightArm());
+            assertTrue(definition.parts().get(1).doubleSided());
             assertEquals(4,doc.skeleton().boneCount());
             assertEquals(2,doc.skeleton().parent(3));
             assertEquals(3,doc.locators().get(1).boneIndex());

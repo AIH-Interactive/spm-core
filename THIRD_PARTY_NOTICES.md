@@ -102,7 +102,7 @@ constitute legal advice.
 
 Reference: https://github.com/tom5454/CustomPlayerModels/tree/8cdeda452a431adf7936911dafc8efdba41ac2e9
 
-Only project schema semantics were consulted. No model assets are bundled.
+Project, binary model and skin channel layouts are based on the format specification at this revision. No model artwork is bundled.
 
 MIT License
 
