@@ -3,6 +3,13 @@
   "policy": "Only original YSM and explicitly reviewed non-OpenYSM source components; independent rewrites and attributed third-party dependencies",
   "references": [
     {
+      "repository": "https://github.com/tom5454/CustomPlayerModels",
+      "commit": "8cdeda452a431adf7936911dafc8efdba41ac2e9",
+      "use": "Project version and JSON field semantics only, independently implemented static reader",
+      "topLevelLicense": "MIT",
+      "scope": "CustomPlayerModels/src/shared/java/com/tom/cpm/shared/editor/project, no game bindings or assets"
+    },
+    {
       "repository": "https://github.com/YesSteveModel/YesSteveModel",
       "commit": "c0fff0bc99c58ff623e2f2acc2545521bdd8909c",
       "use": "model, material, animation and runtime behavior specification",

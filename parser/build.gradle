@@ -3,6 +3,7 @@ dependencies {
     implementation project(':format-common')
     implementation project(':format-ysm')
     implementation project(':format-mxc')
+    implementation project(':format-cpm')
     implementation project(':format-bedrock')
     implementation project(':format-bbmodel')
     implementation project(':format-v3d')

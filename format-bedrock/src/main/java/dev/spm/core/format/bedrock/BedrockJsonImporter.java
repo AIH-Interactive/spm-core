@@ -50,6 +50,13 @@ public final class BedrockJsonImporter {
 
     private static final Set<String> SUPPORTED_FORMAT_VERSIONS = Set.of("1.8.0","1.10.0","1.12.0","1.16.0","1.19.0","1.20.0","1.21.0");
 
+    /** Projects an already bounded tree under the enclosing package's shared construction quota.
+     * The caller must keep the quota live for the lifetime of the resulting document. */
+    public static ModelDocument project(JsonObject root, String identifier, BoundedJson.Quota quota) throws IOException {
+        quota.cancellation.check();
+        return model(root, identifier, quota);
+    }
+
     private static ModelDocument model(JsonObject root,String preferredIdentifier,BoundedJson.Quota quota) throws IOException {
         String version=string(required(root,"format_version"),"format_version");
         if (!SUPPORTED_FORMAT_VERSIONS.contains(version)) throw new IOException("Unsupported Bedrock format version: "+version);

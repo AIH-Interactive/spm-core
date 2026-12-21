@@ -1,6 +1,9 @@
 package dev.spm.core.parser;
 
 import dev.spm.core.api.*;
+import dev.spm.core.format.cpm.CpmRemakeAdapter;
+import dev.spm.core.format.cpm.CpmLegacyAdapter;
+import dev.spm.core.format.cpm.CpmProjectAdapter;
 import dev.spm.core.format.mxc.MxcModelAdapter;
 import dev.spm.core.format.bbmodel.BbmodelModelAdapter;
 import dev.spm.core.format.bedrock.BedrockModelAdapter;
@@ -40,6 +43,9 @@ public final class SpmModelParser implements ModelImporter {
         addIfAbsent(registered, V3dModelAdapter.class, V3dModelAdapter::new);
         addIfAbsent(registered, GltfModelImporter.class, GltfModelImporter::new);
         addIfAbsent(registered, FiguraAssetImporter.class, FiguraAssetImporter::new);
+        addIfAbsent(registered, CpmRemakeAdapter.class, CpmRemakeAdapter::new);
+        addIfAbsent(registered, CpmLegacyAdapter.class, CpmLegacyAdapter::new);
+        addIfAbsent(registered, CpmProjectAdapter.class, CpmProjectAdapter::new);
         var ids=new HashSet<String>();
         for(var adapter:registered){
             if(!adapter.formatId().matches("[a-z][a-z0-9-]{0,63}")||!ids.add(adapter.formatId()))
