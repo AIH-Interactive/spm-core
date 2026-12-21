@@ -19,14 +19,14 @@ final class CpmGeometry {
 
     CpmGeometry(BoundedJson.Quota quota) { this.quota = quota; }
 
-    void addFile(JsonObject file, ResourceKey texture) throws IOException {
+    void addFile(JsonObject file, ResourceKey texture,boolean twoSided) throws IOException {
         if (!(file.get("format_version") instanceof JsonString version))
             throw new IOException("Missing geometry format_version");
         if (file.get("minecraft:geometry") instanceof JsonArray geometries) {
             if (geometries.values().isEmpty()) throw new IOException("Empty geometry list");
             for (var geometry : geometries.values()) {
                 if (!(geometry instanceof JsonObject obj)) throw new IOException("Invalid geometry");
-                addRemake(obj,version.value().equals("1.16.5") ? "1.16.0" : version.value(),texture);
+                addRemake(obj,version.value().equals("1.16.5") ? "1.16.0" : version.value(),texture,twoSided);
             }
         } else {
             int before = parts.size();
@@ -35,13 +35,13 @@ final class CpmGeometry {
                 if (!(pair.getValue() instanceof JsonObject old)) throw new IOException("Invalid legacy geometry");
                 var description = new JsonObject(Map.of("identifier",new JsonString(pair.getKey()),
                         "texture_width",dimension(old,"texturewidth"),"texture_height",dimension(old,"textureheight")));
-                addRemake(old.with("description",description),version.value(),texture);
+                addRemake(old.with("description",description),version.value(),texture,twoSided);
             }
             if (parts.size() == before) throw new IOException("Missing geometry");
         }
     }
 
-    private void addRemake(JsonObject model,String version,ResourceKey texture) throws IOException {
+    private void addRemake(JsonObject model,String version,ResourceKey texture,boolean twoSided) throws IOException {
         var raw=StaticBoxes.list(model,"bones");
         var local=new HashSet<String>();
         quota.charge(384L*raw.size());
@@ -72,7 +72,7 @@ final class CpmGeometry {
                     bone=new JsonObject(fields);
                 }
             }
-            normalized.add(bone);
+            normalized.add(CpmSurfaces.convert(bone,twoSided,quota));
         }
         addGeometry(model.with("bones",new JsonArray(normalized)),version,texture);
     }

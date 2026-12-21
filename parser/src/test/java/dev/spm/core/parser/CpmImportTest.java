@@ -136,6 +136,18 @@ final class CpmImportTest {
             assertEquals(0,budget.used());
         }
     }
+    @Test void legacyKeepsFractionalTexelsAndOmitsDegenerateSides() throws Exception {
+        try (var result=parse("""
+                {"modelId":"plane","textureSize":[16,16],"bones":[{"id":"base",
+                 "boxes":[{"coordinates":[0,0,0,2.5,3,0],"textureOffset":[2,3]}]}]}
+                """)) {
+            var mesh=result.models().get(0).asset().document().meshes().get(0);
+            assertEquals(6,mesh.indexCount());
+            assertEquals("north",mesh.faces().get(0).direction());
+            assertArrayEquals(new float[]{2f/16,3f/16,4.5f/16,3f/16,4.5f/16,6f/16,2f/16,6f/16},mesh.uvs());
+        }
+    }
+
     @Test void legacyBoxesUseLocalCoordinatesAndExplicitGrid() throws Exception {
         try (var result = parse("""
                 {"modelId":"box","bones":[{"id":"base","position":[1,2,3],"textureSize":[32,16],

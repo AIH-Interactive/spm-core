@@ -69,6 +69,11 @@ final class StaticBoxes {
         bones.add(new JsonObject(data));
     }
 
+    void legacySurfaces() throws IOException {
+        for(int i=0;i<bones.size();i++)
+            bones.set(i,CpmSurfaces.convert(object(bones.get(i)),false,quota));
+    }
+
     void append(CpmGeometry target, double width, double height, ResourceKey texture) throws IOException {
         if (bones.isEmpty()) throw new IOException("Empty CPM skeleton");
         if (width<1 || height<1 || width!=Math.rint(width) || height!=Math.rint(height))

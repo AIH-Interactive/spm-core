@@ -59,7 +59,6 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
         }
         var boxes = new StaticBoxes(quota);
         var layers=new ArrayList<LegacyLayers.Layer>();
-        var images=new HashMap<ResourceKey,double[]>();
         var counts=new HashMap<String,Integer>();
         var inherited=new HashMap<String,LegacyLayers.Layer>();
         var origins = new HashMap<String,double[]>();
@@ -100,14 +99,11 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
                 local=inheritedLayer.texture();
                 selector=inheritedLayer.selector();
             }
-            var grid=bone.containsKey("textureSize")?vector(bone.get("textureSize"),2):dimensions;
-            if (!bone.containsKey("textureSize") && !bone.containsKey("texture") && inheritedLayer!=null)
-                grid=new double[]{inheritedLayer.width(),inheritedLayer.height()};
-            if (grid==null && local==null) grid=new double[]{64,64};
-            if (grid==null && local!=null) {
-                grid=images.get(local);
-                if (grid==null) {grid=pack.imageSize(local);images.put(local,grid);}
-            }
+            // Logical UV dimensions are inherited even when the child changes image resolution.
+            double[] grid=dimensions;
+            if (bone.containsKey("textureSize")) grid=vector(bone.get("textureSize"),2);
+            else if (inheritedLayer!=null) grid=new double[]{inheritedLayer.width(),inheritedLayer.height()};
+            if (grid==null) grid=new double[]{64,64};
             var layer=new LegacyLayers.Layer(local,grid[0],grid[1],selector);
             inherited.put(resolved,layer);
             layers.add(layer);
@@ -128,7 +124,7 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
                 if (c[3]<0 || c[4]<0) throw new IOException("Negative quad size");
                 double extra=quad.containsKey("sizeAdd") ? number(quad.get("sizeAdd")) : 0;
                 quota.charge(2048);
-                var face=new JsonObject(Map.of("uv",vector(uv),"uv_size",vector(c[3],c[4])));
+                var face=CpmSurfaces.rect(uv[0]+c[3],uv[1]+c[4],-c[3],-c[4]);
                 cubes.add(new JsonObject(Map.of(
                         "origin",vector(-p[0]-c[0]-c[3]-extra,p[1]+c[1]-extra,p[2]+c[2]),
                         "size",vector(c[3]+2*extra,c[4]+2*extra,0),
@@ -154,6 +150,7 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
         if (layers.isEmpty()) throw unsupported(request,"Missing Legacy bones");
         var first=layers.get(0);
         var result = new CpmGeometry(quota);
+        boxes.legacySurfaces();
         boxes.append(result,first.width(),first.height(),first.texture());
         var doc=LegacyLayers.split(result.finish(request.source().identity(),formatId(),root),layers,quota);
         var pose=doc.bindPose();
@@ -174,8 +171,8 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
         if (value.startsWith("if("))
             value=LegacyTexture.select(root,value,key->key.equals("health")?20:key.startsWith("item.")?-1:0);
         if (value.equals("tex.skin")) return null;
-        if (value.startsWith("tex.")) return pack.sibling(value.substring(4)+".png");
-        return pack.sibling(value);
+        if (value.startsWith("tex.")) return pack.image(value.substring(4));
+        return pack.image(value);
     }
 
     private static double[] anchor(String name, JsonObject root) throws IOException {

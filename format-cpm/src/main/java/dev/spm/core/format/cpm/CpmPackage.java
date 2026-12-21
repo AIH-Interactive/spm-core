@@ -5,6 +5,7 @@ import dev.spm.core.api.ModelDocument.JsonObject;
 import dev.spm.core.format.common.BoundedJson;
 import dev.spm.core.format.common.InputSnapshot;
 import java.io.IOException;
+import java.util.*;
 
 /** One encoded byte limit, entry count and construction quota across all parts. */
 final class CpmPackage {
@@ -37,43 +38,49 @@ final class CpmPackage {
         return new ResourceKey(directory + relative.path());
     }
 
-    double[] imageSize(ResourceKey key) throws IOException {
-        if (entries++>=request.policy().maxEntries())
-            throw failure(key,ImportErrorCode.RESOURCE_LIMIT,"Too many package entries",null);
-        try (var snapshot=InputSnapshot.read(request,key,request.source().resolver())) {
-            byte[] image=snapshot.bytes();
-            if (image.length>remaining) throw failure(key,ImportErrorCode.INPUT_LIMIT,"Package size exceeded",null);
-            remaining-=image.length;
-            var buf=java.nio.ByteBuffer.wrap(image);
-            int w,h;
-            if (image.length>=33 && buf.getLong(0)==0x89504e470d0a1a0aL &&
-                    buf.getInt(8)==13 && buf.getInt(12)==0x49484452) {
-                w=buf.getInt(16); h=buf.getInt(20);
-            } else if (image.length>=54 && buf.getShort(0)==0x424d) {
-                buf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                w=buf.getInt(18); h=Math.abs(buf.getInt(22));
-            } else if (image.length>=4 && buf.getShort(0)==(short)0xffd8) {
-                w=h=0;
-                for(int offset=2;offset<=image.length-4;) {
-                    request.cancellation().check();
-                    if (image[offset++]!=(byte)255) break;
-                    while(offset<image.length && image[offset]==(byte)255) offset++;
-                    if(offset>image.length-3) break;
-                    int marker=image[offset++]&255, size=Short.toUnsignedInt(buf.getShort(offset));
-                    if(size<2 || size>image.length-offset || marker==218 || marker==217) break;
-                    if(marker>=192 && marker<=195 && size>=8) {
-                        h=Short.toUnsignedInt(buf.getShort(offset+3));
-                        w=Short.toUnsignedInt(buf.getShort(offset+5));
-                        break;
-                    }
-                    offset+=size;
+    private Map<String,ResourceKey> aliases;
+    private final Set<String> ambiguous=new HashSet<>();
+
+    ResourceKey image(String name) throws IOException {
+        var exact=sibling(name);
+        int dot=name.lastIndexOf('.');
+        boolean extension=dot>=0 && imageType(name.substring(dot+1));
+        if (!(request.source().resolver() instanceof ResourceCatalog catalog))
+            return extension?exact:sibling(name+".png");
+        if (extension && catalog.entries().contains(exact)) return exact;
+        if (aliases==null) {
+            aliases=new HashMap<>();
+            if (catalog.entries().size()>request.policy().maxEntries())
+                throw new IOException("Image catalog exceeds entry limit");
+            for (var file:catalog.entries()) {
+                request.cancellation().check();
+                if (!file.path().startsWith(directory)) continue;
+                String path=file.path().substring(directory.length());
+                int ext=path.lastIndexOf('.');
+                if (ext<=0 || !imageType(path.substring(ext+1))) continue;
+                quota.charge(1024L+32L*path.length());
+                String stem=path.substring(0,ext);
+                int leaf=path.lastIndexOf('/')+1;
+                if (leaf>=ext) continue;
+                String local=stem.substring(leaf);
+                for (String key:List.of(path,stem,path.substring(leaf),local,local.substring(local.lastIndexOf('.')+1))) {
+                    String lower=key.toLowerCase(Locale.ROOT);
+                    var old=aliases.putIfAbsent(lower,file);
+                    if(old!=null && !old.equals(file)) ambiguous.add(lower);
                 }
-            } else throw failure(key,ImportErrorCode.UNSUPPORTED_FEATURE,"Unknown image header",null);
-            if (w<=0 || h<=0) throw failure(key,ImportErrorCode.MALFORMED_INPUT,"Invalid image size",null);
-            if ((long)w*h>request.policy().maxExpandedBytes()/4)
-                throw failure(key,ImportErrorCode.EXPANDED_LIMIT,"Image dimensions exceed limit",null);
-            return new double[]{w,h};
+            }
         }
+        String symbol=name.toLowerCase(Locale.ROOT);
+        if (ambiguous.contains(symbol)) throw new IOException("Ambiguous CPM image alias");
+        var match=aliases.get(symbol);
+        return match==null?(extension?exact:sibling(name+".png")):match;
+    }
+
+    private static boolean imageType(String extension) {
+        return switch(extension.toLowerCase(Locale.ROOT)) {
+            case "jpg","jpeg","png","bmp" -> true;
+            default -> false;
+        };
     }
 
     JsonObject read(ResourceKey key) throws ModelImportException {

@@ -29,11 +29,19 @@ class CpmLocalCorpusTest {
     }
 
     private static void check(Path dir) throws Exception {
-        var source=new ModelSource("local",new ResourceKey("model.json"),key->{
+        var keys=new HashSet<ResourceKey>();
+        try(var paths=Files.walk(dir)) {
+            for (var file:paths.filter(Files::isRegularFile).toList()) {
+                if(!file.toRealPath().startsWith(dir)) throw new IOException("Outside package");
+                keys.add(new ResourceKey(dir.relativize(file).toString().replace((char)92,'/')));
+            }
+        }
+        var catalog=ResourceCatalog.of(keys,key->{
             var path=dir.resolve(key.path()).toRealPath();
             if (!path.startsWith(dir)) throw new IOException("Outside package");
             return Files.newInputStream(path);
         });
+        var source=new ModelSource("local",new ResourceKey("model.json"),catalog);
         var token=new CancellationToken();
         var budget=new ResourceBudget(1L<<30);
         var request=new ImportRequest(source,FormatHint.AUTO,DecodePolicy.localModel(),budget,token);

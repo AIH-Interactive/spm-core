@@ -60,10 +60,10 @@ public final class CpmRemakeAdapter extends StaticCpmAdapter {
                 if (!(part.get("texture") instanceof JsonString value)) throw new IOException("Invalid texture");
                 if (value.value().contains(":"))
                     throw CpmPackage.failure(key,ImportErrorCode.UNSUPPORTED_FEATURE,"External texture",null);
-                texture = pack.sibling(value.value().endsWith(".png")?value.value():value.value()+".png");
+                texture = pack.image(value.value());
             }
             var file=pack.read(key);
-            geometry.addFile(file,texture);
+            geometry.addFile(file,texture,StaticBoxes.flag(part,"double_face",false));
             if (file.get("minecraft:geometry") instanceof JsonArray models) {
                 for (var model:models.values()) collect((JsonObject)model,emitters,quota);
             } else {

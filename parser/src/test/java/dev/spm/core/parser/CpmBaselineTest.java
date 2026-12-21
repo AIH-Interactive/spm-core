@@ -40,6 +40,23 @@ final class CpmBaselineTest {
                 DecodePolicy.conservative(),budget,token));
     }
 
+    @Test void resolveOnlyUnambiguousImageAliasesInArchive() throws Exception {
+        var files=new HashMap<String,byte[]>();
+        files.put("root/model.json","""
+                {"modelId":"alias","bones":[{"id":"head_c","texture":"tex.eyes",
+                 "boxes":[{"coordinates":[0,0,0,2,2,2]}]}]}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        files.put("root/art/Blue.Eyes.JPG",new byte[]{1});
+        try (var result=load("model.zip",files)) {
+            var mat=result.models().get(0).asset().document().materials().get(0);
+            assertEquals("root/art/Blue.Eyes.JPG",mat.resources().get(0).path());
+            assertEquals(64,mat.textureWidth());
+        }
+        files.put("root/art/Red.Eyes.bmp",new byte[]{2});
+        assertThrows(ModelImportException.class,()->load("model.zip",files));
+        assertEquals(0,budget.used());
+    }
+
     @Test void equivalentBoxes() throws Exception {
         for (String series : List.of("legacy","remake","modern")) {
             var entries = new LinkedHashMap<String,byte[]>();
