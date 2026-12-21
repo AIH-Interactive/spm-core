@@ -62,7 +62,11 @@ public final class LegacySession implements AutoCloseable {
                     if (index>=definitions.size()) continue;
                     var bone=(JsonObject)definitions.get(index);
                     if (bone.get("texture") instanceof JsonString name) keys[index]=name.value();
-                    else if (doc.skeleton().parent(index)>=0) keys[index]=keys[doc.skeleton().parent(index)];
+                    else {
+                        int parent=doc.skeleton().parent(index);
+                        if (bone.containsKey("scale")) parent=doc.skeleton().parent(parent);
+                        if (parent>=0) keys[index]=keys[parent];
+                    }
                 }
                 for (var mesh:doc.meshes()) {
                     if (mesh.faces().isEmpty()) continue;
@@ -118,11 +122,22 @@ public final class LegacySession implements AutoCloseable {
         var nextSprings=new HashMap<>(springs);
         var env=new HashMap<String,Double>(inputs);
         var random=new SplittableRandom(tick);
-        ToDoubleFunction<String> get=name->name.equals("$random")?random.nextDouble():env.getOrDefault(name,name.startsWith("item.")?-1d:0d);
+        ToDoubleFunction<String> get=name->{
+            if (name.equals("$random")) return random.nextDouble();
+            Double value=env.get(name);
+            // An unregistered namespaced item must not match an empty inventory slot.
+            if (value==null && name.startsWith("item.") && name.indexOf(':')>=0)
+                return name.equals("item.minecraft:air")?0:-1;
+            int dot=name.indexOf('.');
+            if (value==null && dot>=0) value=env.get(name.substring(dot+1));
+            if (value==null) value=env.get("tvl."+name);
+            return value==null?0:value;
+        };
         current.forEach((k,v)->{
             env.put(k,v);
             env.put("tvl."+k,previous.get(k));
             env.put("tvc."+k,v);
+            env.put("tvp."+k,v);
             env.put("tv."+k,v);
         });
         if (advance) variables.forEach((key,node)->{ token.check(); double value=node.eval(get); env.put(key,value); env.put("var."+key,value); });
@@ -130,8 +145,10 @@ public final class LegacySession implements AutoCloseable {
             token.check();
             double v=normalize(key,node.eval(get));
             next.put(key,v);
+            env.put("tvl."+key,current.get(key));
             env.put(key,v);
             env.put("tvc."+key,v);
+            env.put("tvp."+key,v);
         });
         next.forEach((key,v)->{
             env.put("tvl."+key,old.get(key));
@@ -148,6 +165,11 @@ public final class LegacySession implements AutoCloseable {
         for (int i=0;i<n;i++) {
             token.check();
             if (i>=bones.size()) {
+                if (skeleton.names().get(i).startsWith(LegacyTransform.SCALE)) {
+                    colors[i]=-1;
+                    glow[i]=255;
+                    continue;
+                }
                 String prefix="anchor."+skeleton.names().get(i)+".";
                 String anchor=skeleton.names().get(i);
                 var overrides=doc.metadata().get("skeleton") instanceof JsonObject o?o:null;
@@ -157,7 +179,7 @@ public final class LegacySession implements AutoCloseable {
                     r[i*3+j]=(float)get.applyAsDouble(prefix+"rotation."+"xyz".charAt(j));
                     t[i*3+j]=(float)get.applyAsDouble(prefix+"position."+"xyz".charAt(j));
                     if (overrides!=null && overrides.containsKey(key))
-                        t[i*3+j]+=(float)(axis(overrides,key,j,0,get)*(j==2?1:-1)/16-skeleton.pivot(i,j));
+                        t[i*3+j]+=(float)((axis(overrides,key,j,0,get)+(j==1?24:0))/16-skeleton.pivot(i,j));
                 }
                 colors[i]=-1;
                 glow[i]=255;
@@ -167,9 +189,10 @@ public final class LegacySession implements AutoCloseable {
             int parent=skeleton.parent(i);
             for (int j=0;j<3;j++) {
                 double bind=skeleton.pivot(i,j)-(parent<0?0:skeleton.pivot(parent,j));
-                t[i*3+j]=(float)(axis(bone,"position",j,0,get)*(j==2?1:-1)/16-bind);
+                t[i*3+j]=(float)(axis(bone,"position",j,0,get)/16-bind);
                 r[i*3+j]=(float)Math.toRadians(axis(bone,"rotation",j==2?2:1-j,0,get));
-                s[i*3+j]=(float)axis(bone,"scale",j,1,get);
+                s[i*3+j]=1;
+                if (bone.containsKey("scale")) s[parent*3+j]=(float)axis(bone,"scale",j,1,get);
                 colors[i]|=rgba(axis(bone,"color",j,1,get))<<(8*j);
             }
             if (bone.get("physics") instanceof JsonArray physics && !physics.values().isEmpty()) {
@@ -184,6 +207,9 @@ public final class LegacySession implements AutoCloseable {
                     r[index]=(float)Math.toRadians(state.position());
                 }
             }
+            r[i*3]=-r[i*3];
+            r[i*3+1]=-r[i*3+1];
+            LegacyTransform.rotate(skeleton,i,r,t);
             colors[i]|=rgba(channel(bone.get("alpha"),1,get))<<24;
             hidden[i]=channel(bone.get("visible"),1,get)==0;
             glow[i]=channel(bone.get("emissive"),0,get)!=0?15:255;
@@ -191,7 +217,8 @@ public final class LegacySession implements AutoCloseable {
         var selected=new LinkedHashMap<Integer,Optional<ResourceKey>>();
         selectors.forEach((index,selector)->{
             token.check();
-            String symbol=LegacyTexture.select(doc.metadata(),selector.expression,get);
+            String symbol=LegacyTexture.select(doc.metadata(),selector.expression,
+                    name->name.startsWith("item.") && !env.containsKey(name)?-1:get.applyAsDouble(name));
             selected.put(index,symbol.equals("tex.skin")?Optional.empty():
                     Optional.of(new ResourceKey(selector.directory+symbol.substring(4)+".png")));
         });

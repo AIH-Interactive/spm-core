@@ -145,9 +145,9 @@ final class CpmImportTest {
             var doc = result.models().get(0).asset().document();
             assertEquals("cpm-legacy",doc.sourceFormat());
             assertEquals(36,doc.meshes().get(0).indexCount());
-            assertEquals(-3f/16,doc.skeleton().pivot(1,0));
+            assertEquals(3f/16,doc.skeleton().pivot(1,0));
             assertEquals(32,doc.materials().get(0).textureWidth());
-            assertEquals(-5f/16,doc.meshes().get(0).bounds().minY());
+            assertEquals(2f/16,doc.meshes().get(0).bounds().minY());
         }
         assertEquals(0,budget.used());
     }

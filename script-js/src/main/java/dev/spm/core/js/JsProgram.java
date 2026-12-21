@@ -228,7 +228,7 @@ public final class JsProgram {
                 int index=otherwise;
                 for(int i=0;i<labels.size();i++) {
                     f.step();
-                    if(labels.get(i)!=null && key.equals(labels.get(i).get(f))) {index=i;break;}
+                    if(labels.get(i)!=null && (boolean)apply("===",key,labels.get(i).get(f))) {index=i;break;}
                 }
                 for(int i=index;i>=0 && i<branches.size();i++) {
                     f.step();
@@ -507,10 +507,15 @@ public final class JsProgram {
         throw bad("Expected primitive");
     }
     private static Object apply(String op,Object a,Object b) {
-        if ((a instanceof Double x && x.isNaN()) || (b instanceof Double y && y.isNaN()))
-            if (op.equals("==") || op.equals("===") || op.equals("!=") || op.equals("!==")) return op.startsWith("!");
-        if (op.equals("==")||op.equals("===")) return a.equals(b);
-        if (op.equals("!=")||op.equals("!==")) return !a.equals(b);
+        if (op.equals("==") || op.equals("===") || op.equals("!=") || op.equals("!==")) {
+            boolean equal;
+            if (a instanceof Number x && b instanceof Number y) equal=x.doubleValue()==y.doubleValue();
+            else if (op.length()==2 && a!=Special.UNDEFINED && b!=Special.UNDEFINED
+                    && (a instanceof Number || b instanceof Number || a instanceof Boolean || b instanceof Boolean))
+                equal=number(a)==number(b);
+            else equal=a.equals(b);
+            return op.startsWith("!")?!equal:equal;
+        }
         if (op.equals("+") && (a instanceof String || b instanceof String)) {
             String result=string(a)+string(b);
             if (result.length()>4096) throw bad("String limit");

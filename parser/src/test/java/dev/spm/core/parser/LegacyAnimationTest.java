@@ -77,6 +77,31 @@ class LegacyAnimationTest {
         assertEquals(0,budget.used());
     }
 
+    @Test void offsetRotatesBeforeParentAxisScale() throws Exception {
+        byte[] bytes="""
+            {"modelId":"srt","textureSize":[32,32],"bones":[
+             {"id":"base","position":[2,1,0],"rotation":[0,0,90],"scale":[2,3,1],
+              "boxes":[{"coordinates":[1,2,1,1,1,1]}]}]}
+            """.getBytes(StandardCharsets.UTF_8);
+        var budget=new ResourceBudget(1<<20);
+        var token=new CancellationToken();
+        var source=new ModelSource("srt",new ResourceKey("model.json"),k->new ByteArrayInputStream(bytes));
+        try(var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,token));
+            var session=new LegacySession(result.models().get(0).asset(),budget)) {
+            var doc=result.models().get(0).asset().document();
+            for(var pose:List.of(doc.bindPose(),session.sample(0,0,Map.of(),token))) {
+                var world=dev.spm.core.render.cpu.BoneEvaluator.evaluate(doc.skeleton(),pose);
+                var xyz=dev.spm.core.render.cpu.JavaCpuRenderer.transform(doc.meshes().get(0).vertices(),world).positions();
+                // [1..2,2..3]+[2,1] rotates to [-4..-3,3..4], then scales in parent axes.
+                for(int i=0;i<xyz.length;i+=3) {
+                    assertTrue(Math.abs(xyz[i]+8f/16)<1e-6 || Math.abs(xyz[i]+6f/16)<1e-6);
+                    assertTrue(Math.abs(xyz[i+1]-9f/16)<1e-6 || Math.abs(xyz[i+1]-12f/16)<1e-6);
+                }
+            }
+        }
+    }
+
     @Test void physicsFiltersRotationOnly() throws Exception {
         byte[] bytes="""
             {"modelId":"spring","textureSize":[16,16],"bones":[{"id":"body",
@@ -91,10 +116,48 @@ class LegacyAnimationTest {
             var session=new LegacySession(result.models().get(0).asset(),budget)) {
             session.sample(0,0,Map.of(),token);
             var pose=session.sample(1,0,Map.of("x",20d),token);
-            assertEquals(-1.25,pose.translationAt(0,0));
+            assertEquals(1.25*Math.cos(Math.toRadians(1)),pose.translationAt(0,0),1e-6);
             assertEquals(Math.toRadians(1),pose.rotationAt(0,2),1e-6);
         }
         assertEquals(0,budget.used());
+    }
+
+    @Test void namespaceAliasesPreferQualifiedHostValues() throws Exception {
+        byte[] bytes="""
+            {"modelId":"aliases","tickVars":{"counter":["float",0,"counter+2"]},
+             "bones":[{"id":"root","position":["tvp.counter","var.amount","var.offset"],
+             "boxes":[{"coordinates":[0,0,0,1,1,1]}]}]}
+            """.getBytes(StandardCharsets.UTF_8);
+        var budget=new ResourceBudget(1<<20);
+        var token=new CancellationToken();
+        var source=new ModelSource("aliases",new ResourceKey("model.json"),k->new ByteArrayInputStream(bytes));
+        try(var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,token));
+            var session=new LegacySession(result.models().get(0).asset(),budget)) {
+            var frame=session.sample(0,.25,Map.of("amount",3d,"var.amount",4d,"offset",8d),token);
+            assertEquals(2f/16,frame.translationAt(0,0));
+            assertEquals(4f/16,frame.translationAt(0,1));
+            assertEquals(8f/16,frame.translationAt(0,2));
+        }
+    }
+
+    @Test void equipmentAndPreviousTickDuringOrderedUpdates() throws Exception {
+        byte[] bytes="""
+            {"modelId":"slots","tickVars":{"count":["float",0,"count+1"],"prior":["float",0,"tvl.count"]},
+             "bones":[{"id":"cap","visible":"inv.helmet!=item.demo:cap","position":["prior",0,0],
+             "boxes":[{"coordinates":[0,0,0,1,1,1]}]}]}
+            """.getBytes(StandardCharsets.UTF_8);
+        var budget=new ResourceBudget(1<<20);
+        var token=new CancellationToken();
+        var source=new ModelSource("slots",new ResourceKey("model.json"),k->new ByteArrayInputStream(bytes));
+        try(var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,token));
+            var session=new LegacySession(result.models().get(0).asset(),budget)) {
+            assertFalse(session.sample(0,0,Map.of(),token).ownHidden()[0]);
+            var next=session.sample(1,0,Map.of("inv.helmet",3d,"item.demo:cap",3d),token);
+            assertTrue(next.ownHidden()[0]);
+            assertEquals(1f/16,next.translationAt(0,0));
+        }
     }
 
     @Test void isolatedTicksInterpolationAndFailedFrame() throws Exception {
@@ -115,14 +178,14 @@ class LegacyAnimationTest {
             try (var one = new LegacySession(asset,budget); var two = new LegacySession(asset,budget)) {
                 var inputs = Map.of("input.speed",1d,"active",1d);
                 var a=one.sample(0,.5,inputs,token);
-                assertEquals(-1f/16,a.translationAt(0,0));
+                assertEquals(1f/16*Math.cos(Math.toRadians(2)),a.translationAt(0,0),1e-6);
                 assertEquals(15,a.glowAt(0));
                 assertEquals(128,a.colorAt(0)>>>24);
                 assertEquals(Math.toRadians(2),a.rotationAt(0,2),1e-6);
-                assertEquals(-2f/16,one.sample(0,1,inputs,token).translationAt(0,0));
+                assertEquals(2f/16*Math.cos(Math.toRadians(2)),one.sample(0,1,inputs,token).translationAt(0,0),1e-6);
                 assertThrows(IllegalArgumentException.class,()->one.sample(1,1,Map.of("active",0d,"input.speed",1d),token));
-                assertEquals(-4f/16,one.sample(1,1,inputs,token).translationAt(0,0));
-                assertEquals(-2f/16,two.sample(0,1,inputs,token).translationAt(0,0));
+                assertEquals(4f/16*Math.cos(Math.toRadians(4)),one.sample(1,1,inputs,token).translationAt(0,0),1e-6);
+                assertEquals(2f/16*Math.cos(Math.toRadians(2)),two.sample(0,1,inputs,token).translationAt(0,0),1e-6);
             }
         }
         assertEquals(0,budget.used());
@@ -141,15 +204,15 @@ class LegacyAnimationTest {
                 DecodePolicy.conservative(),budget,token))) {
             var asset=result.models().get(0).asset();
             assertEquals(Set.of(0),CpmDefinition.from(asset.document()).rightArm());
-            assertEquals(-5f/16,asset.document().skeleton().pivot(1,0));
+            assertEquals(5f/16,asset.document().skeleton().pivot(1,0));
             try (var session=new LegacySession(asset,budget)) {
                 var inputs=Map.of("anchor.right_arm.rotation.x",0.5);
                 var pose=session.sample(1,0,inputs,token);
                 assertEquals(.5f,pose.rotationAt(1,0));
                 assertEquals(0,pose.translationAt(0,1),1e-6);
-                assertEquals(Math.toRadians(-.0025),pose.rotationAt(0,0),1e-8);
+                assertEquals(Math.toRadians(.0025),pose.rotationAt(0,0),1e-8);
                 assertEquals(pose.rotationAt(0,0),session.sample(1,1,inputs,token).rotationAt(0,0));
-                assertEquals(Math.toRadians(-.0075),session.sample(2,0,inputs,token).rotationAt(0,0),1e-8);
+                assertEquals(Math.toRadians(.0075),session.sample(2,0,inputs,token).rotationAt(0,0),1e-8);
             }
         }
         assertEquals(0,budget.used());

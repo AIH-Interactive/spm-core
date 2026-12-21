@@ -117,6 +117,19 @@ class RemakeSessionTest {
         assertEquals(0,budget.used());
     }
 
+    @Test void signedZeroDoesNotDisableArmAnimation() throws Exception {
+        String js="""
+            function update(e,m) {
+                let arm=m.getBone("left_arm");
+                if (arm.getRotationY() == 0 && -0 === 0 && 0 == false) m.getBone("base").setScale(2);
+            }
+            """;
+        var budget=new ResourceBudget(8<<20);
+        try(var result=box(budget);var session=new RemakeSession(result.models().get(0).asset(),js,budget)) {
+            assertEquals(2,session.sample(0,0,Map.of(),new CancellationToken()).pose().scaleAt(0,0));
+        }
+    }
+
     @Test void noHostEscapeOrUnboundedLoop() throws Exception {
         var budget=new ResourceBudget(8<<20);
         try (var result=box(budget)) {

@@ -63,6 +63,9 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
         var counts=new HashMap<String,Integer>();
         var inherited=new HashMap<String,LegacyLayers.Layer>();
         var origins = new HashMap<String,double[]>();
+        var scaleParents=new ArrayList<String>();
+        var scalePivots=new ArrayList<double[]>();
+        var scaleValues=new ArrayList<double[]>();
         var anchors = new LinkedHashMap<String,double[]>();
         double[] dimensions = root.containsKey("textureSize") ? vector(root.get("textureSize"),2) : null;
         ResourceKey texture = root.get("texture") instanceof JsonString t ? texture(pack,root,t.value()) : null;
@@ -73,6 +76,7 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
                 throw new IOException("Missing Legacy bone ID");
             String parent = null;
             double[] p = bindVector(bone,"position",0);
+            double[] parentPivot=new double[3];
             if (bone.containsKey("parent")) {
                 if (!(bone.get("parent") instanceof JsonString ref)) throw new IOException("Invalid parent");
                 if (!ref.value().equals("none")) {
@@ -82,6 +86,7 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
                         base = anchor(parent,root);
                         anchors.putIfAbsent(parent,base);
                     }
+                    parentPivot=base;
                     for (int i=0;i<3;i++) p[i]+=base[i];
                 }
             }
@@ -112,7 +117,7 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
                 var box = object(value);
                 var c = vector(box.get("coordinates"),6);
                 var uv = box.containsKey("textureOffset")?vector(box.get("textureOffset"),2):new double[2];
-                cubes.add(boxes.box(vector(p[0]+c[0],-p[1]-c[1]-c[4],p[2]+c[2]-c[5]),
+                cubes.add(boxes.box(vector(-p[0]-c[0]-c[3],p[1]+c[1],p[2]+c[2]-c[5]),
                         new double[]{c[3],c[4],c[5]},vector(uv),
                         box.containsKey("sizeAdd") ? number(box.get("sizeAdd")) : 0,box.get("mirror") instanceof JsonString m?Boolean.parseBoolean(m.value()):flag(box,"mirror",false)));
             }
@@ -125,22 +130,42 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
                 quota.charge(2048);
                 var face=new JsonObject(Map.of("uv",vector(uv),"uv_size",vector(c[3],c[4])));
                 cubes.add(new JsonObject(Map.of(
-                        "origin",vector(p[0]+c[0]-extra,-p[1]-c[1]-c[4]-extra,p[2]+c[2]),
+                        "origin",vector(-p[0]-c[0]-c[3]-extra,p[1]+c[1]-extra,p[2]+c[2]),
                         "size",vector(c[3]+2*extra,c[4]+2*extra,0),
                         "uv",new JsonObject(Map.of("south",face)))));
             }
             boolean hidden=bone.get("visible") instanceof JsonBoolean visible && !visible.value();
-            boxes.bone(resolved,parent,vector(p[0],-p[1],p[2]),vector(-angles[1],-angles[0],angles[2]),hidden,cubes);
+            if (bone.containsKey("scale")) {
+                scaleParents.add(parent);
+                scalePivots.add(parentPivot);
+                scaleValues.add(bindVector(bone,"scale",1));
+                parent=LegacyTransform.SCALE+(scaleParents.size()-1);
+            }
+            boxes.bone(resolved,parent,vector(-p[0],p[1],p[2]),vector(angles[1],angles[0],angles[2]),hidden,cubes);
         }
         for (var anchor : anchors.entrySet()) {
             var p = anchor.getValue();
-            boxes.bone(anchor.getKey(),null,vector(p[0],-p[1],p[2]),vector(0,0,0),false,List.of());
+            boxes.bone(anchor.getKey(),null,vector(-p[0],p[1],p[2]),vector(0,0,0),false,List.of());
+        }
+        for(int i=0;i<scaleParents.size();i++) {
+            double[] p=scalePivots.get(i);
+            boxes.bone(LegacyTransform.SCALE+i,scaleParents.get(i),vector(-p[0],p[1],p[2]),vector(0,0,0),false,List.of());
         }
         if (layers.isEmpty()) throw unsupported(request,"Missing Legacy bones");
         var first=layers.get(0);
         var result = new CpmGeometry(quota);
         boxes.append(result,first.width(),first.height(),first.texture());
-        return LegacyLayers.split(result.finish(request.source().identity(),formatId(),root),layers,quota);
+        var doc=LegacyLayers.split(result.finish(request.source().identity(),formatId(),root),layers,quota);
+        var pose=doc.bindPose();
+        var angles=pose.rotations();
+        var translations=pose.translations();
+        var scales=pose.scales();
+        for (int i=0;i<layers.size();i++) LegacyTransform.rotate(doc.skeleton(),i,angles,translations);
+        for(int i=0;i<scaleValues.size();i++) for(int j=0;j<3;j++)
+            scales[3*(layers.size()+anchors.size()+i)+j]=(float)scaleValues.get(i)[j];
+        return new ModelDocument(doc.identity(),doc.sourceFormat(),doc.skeleton(),doc.meshes(),
+                new BonePose(angles,translations,scales,pose.ownHidden(),pose.childrenHidden(),pose.glow(),pose.colorsRgba()),
+                doc.materials(),doc.locators(),doc.metadata());
     }
 
     private static ResourceKey texture(CpmPackage pack,JsonObject root,String value) throws IOException {
@@ -156,16 +181,19 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
     private static double[] anchor(String name, JsonObject root) throws IOException {
         String base = name.endsWith("_overlay") ? name.substring(0,name.length()-8) : name;
         double[] point = switch (base) {
-            case "head","body" -> new double[3];
-            case "left_arm" -> new double[]{-5,-2,0};
-            case "right_arm" -> new double[]{5,-2,name.equals("right_arm_overlay")?10:0};
-            case "left_leg" -> new double[]{-1.9,-12,0};
-            case "right_leg" -> new double[]{1.9,-12,0};
+            case "head","body" -> new double[]{0,24,0};
+            case "left_arm" -> new double[]{-5,22,0};
+            case "right_arm" -> new double[]{5,22,0};
+            case "left_leg" -> new double[]{-1.9,12,0};
+            case "right_leg" -> new double[]{1.9,12,0};
             default -> throw new IOException("Unknown Legacy parent "+name);
         };
         if (root.get("skeleton") instanceof JsonObject overrides) {
-            if (overrides.containsKey(name)) return bindVector(overrides,name,0);
-            if (overrides.containsKey(base+"_all")) return bindVector(overrides,base+"_all",0);
+            String key=overrides.containsKey(name)?name:base+"_all";
+            if (overrides.containsKey(key)) {
+                point=bindVector(overrides,key,0);
+                point[1]+=24;
+            }
         }
         return point;
     }
