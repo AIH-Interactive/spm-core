@@ -17,6 +17,13 @@
     },
     {
       "repository": "https://github.com/AndreaFrederica/OhMyYesSteveModel",
+      "commit": "45a655e7eaf77b365f382b70b8c7f79bdb2f39ce",
+      "use": "lib/v2 CPM Legacy and Remake semantic comparison only, no source or assets embedded",
+      "topLevelLicense": "Apache-2.0",
+      "thirdPartyExceptions": "CPM Bedrock adaptations credit Gamepiaynmo under MIT"
+    },
+    {
+      "repository": "https://github.com/AndreaFrederica/OhMyYesSteveModel",
       "commit": "d2536542747a1aa5c02594827f579171c525843c",
       "use": "historical formats, independent Java runtime semantics and licensed synthetic fixtures",
       "topLevelLicense": "Apache-2.0",

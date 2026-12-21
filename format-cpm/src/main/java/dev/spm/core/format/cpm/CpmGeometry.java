@@ -13,6 +13,9 @@ final class CpmGeometry {
     private final List<ModelDocument> parts = new ArrayList<>();
     private final List<Material> materials = new ArrayList<>();
     private int bones;
+    private record Link(String parent,boolean implied) {}
+    private final Map<Integer,Link> pending=new LinkedHashMap<>();
+    private final Map<String,Integer> authored=new HashMap<>();
 
     CpmGeometry(BoundedJson.Quota quota) { this.quota = quota; }
 
@@ -23,7 +26,7 @@ final class CpmGeometry {
             if (geometries.values().isEmpty()) throw new IOException("Empty geometry list");
             for (var geometry : geometries.values()) {
                 if (!(geometry instanceof JsonObject obj)) throw new IOException("Invalid geometry");
-                addGeometry(obj,version.value().equals("1.16.5") ? "1.16.0" : version.value(),texture);
+                addRemake(obj,version.value().equals("1.16.5") ? "1.16.0" : version.value(),texture);
             }
         } else {
             int before = parts.size();
@@ -32,10 +35,46 @@ final class CpmGeometry {
                 if (!(pair.getValue() instanceof JsonObject old)) throw new IOException("Invalid legacy geometry");
                 var description = new JsonObject(Map.of("identifier",new JsonString(pair.getKey()),
                         "texture_width",dimension(old,"texturewidth"),"texture_height",dimension(old,"textureheight")));
-                addGeometry(old.with("description",description),version.value(),texture);
+                addRemake(old.with("description",description),version.value(),texture);
             }
             if (parts.size() == before) throw new IOException("Missing geometry");
         }
+    }
+
+    private void addRemake(JsonObject model,String version,ResourceKey texture) throws IOException {
+        var raw=StaticBoxes.list(model,"bones");
+        var local=new HashSet<String>();
+        quota.charge(384L*raw.size());
+        for (var value:raw) {
+            if (!(StaticBoxes.object(value).get("name") instanceof JsonString name))
+                throw new IOException("Missing bone name");
+            local.add(name.value());
+        }
+        var normalized=new ArrayList<JsonValue>();
+        for (var value:raw) {
+            quota.cancellation.check();
+            var bone=StaticBoxes.object(value);
+            String name=((JsonString)bone.get("name")).value();
+            int id=bones+normalized.size();
+            authored.merge(name,id,(a,b)->-1);
+            if (bone.containsKey("parent") && !(bone.get("parent") instanceof JsonString))
+                throw new IOException("Invalid parent");
+            String parent=bone.get("parent") instanceof JsonString s?s.value():"";
+            boolean implied=parent.isEmpty() || parent.equals("none");
+            if (implied) parent=name.endsWith("_c")?name.substring(0,name.length()-2):"";
+            if (!parent.isEmpty() && local.contains(parent)) {
+                if (implied) bone=bone.with("parent",new JsonString(parent));
+            } else {
+                if (!parent.isEmpty()) pending.put(id,new Link(parent,implied));
+                if (bone.containsKey("parent")) {
+                    var fields=new LinkedHashMap<>(bone.values());
+                    fields.remove("parent");
+                    bone=new JsonObject(fields);
+                }
+            }
+            normalized.add(bone);
+        }
+        addGeometry(model.with("bones",new JsonArray(normalized)),version,texture);
     }
 
     private static JsonNumber dimension(JsonObject obj, String field) throws IOException {
@@ -56,6 +95,15 @@ final class CpmGeometry {
     }
 
     ModelDocument finish(String identity, String format, JsonObject metadata) throws IOException {
+        var anchors=new LinkedHashMap<String,double[]>();
+        for (Link link:pending.values()) {
+            if (authored.containsKey(link.parent)) continue;
+            double[] pivot=RemakeAnchors.pivot(metadata,link.parent);
+            if (pivot!=null) {
+                authored.put(link.parent,bones++);
+                anchors.put(link.parent,pivot);
+            }
+        }
         quota.charge(512L*bones);
         var names = new ArrayList<String>(bones);
         var meshes = new ArrayList<Mesh>();
@@ -98,6 +146,23 @@ final class CpmGeometry {
                 meshes.add(new Mesh(prefix+mesh.name(),batch,mesh.uvs(),mesh.indices(),faces,mesh.bounds(),part));
             }
             base += count;
+        }
+        for (var anchor:anchors.entrySet()) {
+            int index=names.size();
+            names.add(anchor.getKey());
+            parents[index]=-1;
+            glow[index]=255;
+            for (int j=0;j<3;j++) {
+                pivots[3*index+j]=(float)(anchor.getValue()[j]/16);
+                scale[3*index+j]=1;
+            }
+        }
+        for (var entry:pending.entrySet()) {
+            Link link=entry.getValue();
+            Integer target=authored.get(link.parent);
+            if (target==null && link.implied) continue;
+            if (target==null || target<0) throw new IOException("Missing or ambiguous CPM parent "+link.parent);
+            parents[entry.getKey()]=target;
         }
         return new ModelDocument(identity,format,new Skeleton(names,parents,pivots),meshes,
                 new BonePose(rotation,translation,scale,hidden,children,glow),materials,locators,metadata);

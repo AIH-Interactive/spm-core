@@ -18,11 +18,22 @@ public final class RemakeSession implements AutoCloseable {
     private final Map<String,Bone> names=new HashMap<>();
     private JsProgram program;
     private Map<String,Object> globals;
-    private Frame frame;
+    private record Item(boolean empty,double id,String name) implements JsProgram.Handle {}
+    private record Motion(double strength,double damping,double gravity) {}
+    private record Spring(double angle,double speed) {}
+    private Map<Integer,Motion> motions=Map.of();
+    private Map<Integer,Spring> springs=Map.of();
+    private final Map<Long,String> itemNames;
+    private Frame authored,frame;
     private long lastTick,lastSample;
     private boolean closed;
 
     public RemakeSession(ModelAsset asset,String source,ResourceBudget budget) {
+        this(asset,source,budget,Map.of());
+    }
+
+    public RemakeSession(ModelAsset asset,String source,ResourceBudget budget,Map<Long,String> itemNames) {
+        this.itemNames=Map.copyOf(itemNames);
         lease=asset.acquire();
         try {
             var doc=lease.document();
@@ -36,7 +47,7 @@ public final class RemakeSession implements AutoCloseable {
                     names.put(name,new Bone(i));
                     names.putIfAbsent(name.substring(name.indexOf('/')+1),new Bone(i));
                 }
-                frame=new Frame(doc.bindPose(),"",Map.of());
+                authored=frame=new Frame(doc.bindPose(),"",Map.of());
             } catch (RuntimeException|Error e) {credits.close();throw e;}
         } catch (RuntimeException|Error e) {lease.close();throw e;}
     }
@@ -47,14 +58,18 @@ public final class RemakeSession implements AutoCloseable {
         token.check();
         if (globals!=null && tick<lastTick) throw new IllegalArgumentException("Time went backwards");
         if (globals!=null && tick==lastTick && sample==lastSample) return frame;
-        var draft=new Draft(frame,inputs,lease.document().skeleton());
+        var draft=new Draft(authored,inputs,lease.document().skeleton(),tick);
         var calls=new ArrayList<String>();
         if (globals==null) calls.add("init");
-        if (globals==null || tick!=lastTick) calls.add("tick");
         calls.add("update");
+        if (globals==null || tick!=lastTick) calls.add("tick");
         var updated=program.evaluate(globals,draft,List.of(Receiver.ENTITY,Receiver.MODEL),calls,token);
-        var next=draft.finish();
+        var raw=draft.finish();
+        var next=draft.simulate(tick,token);
         token.check();
+        authored=raw;
+        motions=draft.settings;
+        springs=draft.states;
         globals=updated;
         frame=next;
         lastTick=tick;
@@ -83,8 +98,12 @@ public final class RemakeSession implements AutoCloseable {
         final int[] glow,colors;
         final boolean[] hidden,children;
         String texture;
+        final long tick;
+        final Map<Integer,Motion> settings=new HashMap<>(motions);
+        final Map<Integer,Spring> states=new HashMap<>(springs);
 
-        Draft(Frame frame,Map<String,Double> inputs,Skeleton rig) {
+        Draft(Frame frame,Map<String,Double> inputs,Skeleton rig,long tick) {
+            this.tick=tick;
             this.inputs=Map.copyOf(inputs);
             this.rig=rig;
             var pose=frame.pose();
@@ -96,23 +115,102 @@ public final class RemakeSession implements AutoCloseable {
         }
         Frame finish() {return new Frame(new BonePose(r,t,s,hidden,children,glow,colors),texture,densities);}
 
-        @Override public Object call(JsProgram.Handle receiver,String method,List<Object> args) {
-            if (receiver==Receiver.ENTITY) {
-                if (!method.startsWith("get") && !method.startsWith("is"))
-                    throw new IllegalArgumentException("Unknown entity method");
-                String key=method;
-                if (!args.isEmpty()) key+="."+(args.get(0) instanceof String ? text(args):Integer.toString((int)arg(args,0)));
-                if (!inputs.containsKey(key)) throw new IllegalArgumentException("Missing entity input "+key);
-                double value=inputs.get(key);
-                if (!Double.isFinite(value)) throw new IllegalArgumentException("Invalid query value");
-                if (method.startsWith("is")) return value!=0;
-                return value;
+        Frame simulate(long now,CancellationToken token) {
+            double dt=globals==null || now-lastTick>5 || now-lastTick<0?.05:(now-lastTick)*.05;
+            settings.forEach((index,motion)->{
+                token.check();
+                for(int j=0;j<3;j++) {
+                    int k=index*3+j;
+                    double unit=j==2?1:-1;
+                    double target=Math.toDegrees(r[k])*unit;
+                    Spring prior=states.getOrDefault(k,new Spring(target,0));
+                    double acceleration=(target-prior.angle)*motion.strength*1.25-(j==1?motion.gravity:0);
+                    double speed=(prior.speed+dt*acceleration)*motion.damping;
+                    double angle=prior.angle+speed*dt;
+                    if (!Double.isFinite(angle)) throw new IllegalArgumentException("Invalid spring");
+                    states.put(k,new Spring(angle,speed));
+                    r[k]=(float)(unit*Math.toRadians(angle));
+                }
+            });
+            if (inputs.keySet().stream().noneMatch(key->key.startsWith("anchor."))) return finish();
+            for (int i=0;i<rig.boneCount();i++) {
+                token.check();
+                if (rig.parent(i)>=0) continue;
+                String prefix="anchor."+rig.names().get(i)+".";
+                for (int axis=0;axis<3;axis++) {
+                    String suffix="xyz".substring(axis,axis+1);
+                    r[i*3+axis]+=(float)input(prefix+"rotation."+suffix,0);
+                    t[i*3+axis]+=(float)input(prefix+"position."+suffix,0);
+                }
             }
+            return finish();
+        }
+
+        private double input(String key,double fallback) {
+            double value=inputs.getOrDefault(key,fallback);
+            if (!Double.isFinite(value)) throw new IllegalArgumentException("Invalid input "+key);
+            return value;
+        }
+
+        private Object entity(String method,List<Object> args) {
+            if (method.equals("getInput")) return input(text(args),0);
+            if (method.equals("getPose")) {
+                if (input("pose_sleeping",0)!=0) return "sleeping";
+                if (input("pose_swimming",0)!=0) return "swimming";
+                if (input("pose_fall_flying",0)!=0) return "elytra_flying";
+                if (input("is_crouching",0)!=0) return "crouching";
+                if (input("pose_spin_attack",0)!=0) return "trident_attacking";
+                return "standing";
+            }
+            String slot=switch(method) {
+                case "getMainHandItem" -> "main_hand";
+                case "getOffHandItem" -> "off_hand";
+                case "getRightHandItem" -> "right_hand";
+                case "getLeftHandItem" -> "left_hand";
+                case "getHelmetItem" -> "helmet";
+                case "getChestplateItem" -> "chestplate";
+                case "getLeggingsItem" -> "leggings";
+                case "getBootsItem" -> "boots";
+                case "getInventoryItem" -> "inventory_"+(int)arg(args,0);
+                default -> null;
+            };
+            if (slot!=null) {
+                double id=input(slot+(slot.endsWith("_hand")?"_item_id":"_id"),0);
+                return new Item(input(slot+"_empty",1)!=0,id,itemNames.getOrDefault(Math.round(id),"minecraft:air"));
+            }
+            boolean flag=method.startsWith("is");
+            if (!flag && !method.startsWith("get")) throw new IllegalArgumentException("Unknown entity query");
+            String name=flag?method:method.substring(3);
+            StringBuilder key=new StringBuilder();
+            for (int i=0;i<name.length();i++) {
+                char ch=name.charAt(i);
+                if (i>0 && Character.isUpperCase(ch)) key.append('_');
+                key.append(Character.toLowerCase(ch));
+            }
+            String direct=method;
+            if (method.equals("isCustomKeyDown")) {
+                int index=args.isEmpty()?0:(int)arg(args,0);
+                key=new StringBuilder("custom_key_down_"+index);
+                direct+="."+index;
+            } else if (!args.isEmpty()) direct+="."+(args.get(0) instanceof String?text(args):(int)arg(args,0));
+            double value=input(direct,input(key.toString(),method.equals("getAge")?tick+input("partial",0):0));
+            if (flag) return value!=0;
+            return value;
+        }
+
+        @Override public Object call(JsProgram.Handle receiver,String method,List<Object> args) {
+            if (receiver==Receiver.ENTITY) return entity(method,args);
+            if (receiver instanceof Item item) return switch(method) {
+                case "isEmpty" -> item.empty;
+                case "getId" -> item.id;
+                case "getItem" -> item.name;
+                default -> throw new IllegalArgumentException("Unknown item method");
+            };
             if (receiver==Receiver.MODEL) return switch(method) {
                 case "getBone" -> names.get(text(args));
                 case "setTexture" -> {texture=new ResourceKey(text(args)).path();yield null;}
                 case "getParticle" -> new Particle(text(args));
-                case "isFirstPerson" -> inputs.getOrDefault("isFirstPerson",0d)!=0;
+                case "isFirstPerson" -> input("isFirstPerson",input("is_first_person",0))!=0;
                 default -> throw new IllegalArgumentException("Unknown model method "+method);
             };
             if (receiver instanceof Particle p) {
@@ -128,6 +226,17 @@ public final class RemakeSession implements AutoCloseable {
             }
             int i=((Bone)receiver).index();
             switch(method) {
+                case "physicalize":
+                    if (args.size()>=5) {
+                        arg(args,3);
+                        settings.put(i,new Motion(arg(args,0)+arg(args,1),
+                                Math.min(1,Math.max(0,arg(args,2))),arg(args,4)));
+                    } else settings.putIfAbsent(i,new Motion(0,0,0));
+                    return null;
+                case "setScale":
+                    for (int j=0;j<3 && (args.size()==1 || j<args.size());j++)
+                        s[3*i+j]=(float)arg(args,args.size()==1?0:j);
+                    return null;
                 case "isVisible": return !hidden[i];
                 case "setVisible": hidden[i]=arg(args,0)==0;return null;
                 case "setEmissive": glow[i]=arg(args,0)!=0?15:255;return null;
@@ -186,7 +295,9 @@ public final class RemakeSession implements AutoCloseable {
     @Override public synchronized void close() {
         if (closed) return;
         closed=true;
-        frame=null;
+        authored=frame=null;
+        springs=Map.of();
+        motions=Map.of();
         globals=null;
         program=null;
         names.clear();

@@ -43,6 +43,7 @@ public final class CpmRemakeAdapter extends StaticCpmAdapter {
         if (root.containsKey("skeleton") && !(root.get("skeleton") instanceof JsonObject))
             throw new IOException("Expected skeleton object");
         var geometry = new CpmGeometry(quota);
+        var emitters=new ArrayList<JsonValue>();
         var seen = new HashSet<ResourceKey>();
         for (var raw : parts.values()) {
             request.cancellation().check();
@@ -60,8 +61,27 @@ public final class CpmRemakeAdapter extends StaticCpmAdapter {
                     throw CpmPackage.failure(key,ImportErrorCode.UNSUPPORTED_FEATURE,"External texture",null);
                 texture = pack.sibling(value.value());
             }
-            geometry.addFile(pack.read(key),texture);
+            var file=pack.read(key);
+            geometry.addFile(file,texture);
+            if (file.get("minecraft:geometry") instanceof JsonArray models) {
+                for (var model:models.values()) collect((JsonObject)model,emitters,quota);
+            } else {
+                for (var field:file.values().entrySet())
+                    if (field.getKey().startsWith("geometry.")) collect((JsonObject)field.getValue(),emitters,quota);
+            }
         }
+        if (root.containsKey("$spm.boneEmitters")) throw new IOException("Reserved CPM field");
+        if (!emitters.isEmpty()) root=root.with("$spm.boneEmitters",new JsonArray(emitters));
         return geometry.finish(request.source().identity(),formatId(),root);
+    }
+
+    private static void collect(JsonObject model,List<JsonValue> out,BoundedJson.Quota quota) throws IOException {
+        for (var value:StaticBoxes.list(model,"bones")) {
+            var bone=StaticBoxes.object(value);
+            if (bone.containsKey("particles")) {
+                quota.charge(384);
+                out.add(new JsonObject(Map.of("id",bone.get("name"),"particles",bone.get("particles"))));
+            }
+        }
     }
 }

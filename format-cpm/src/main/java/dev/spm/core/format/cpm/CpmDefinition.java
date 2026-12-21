@@ -42,6 +42,12 @@ public record CpmDefinition(Series series, List<Part> parts, Set<Integer> leftAr
         var bindings = !legacy && root.get("skeleton") instanceof JsonObject s ? s : root;
         var left = subtree(doc.skeleton(),bindings.get(legacy ? "fpLeft":"left_arm"),missing);
         var right = subtree(doc.skeleton(),bindings.get(legacy ? "fpRight":"right_arm"),missing);
+        if (series==Series.REMAKE) {
+            if (!bindings.containsKey("left_arm") && doc.skeleton().names().contains("left_arm"))
+                left=subtree(doc.skeleton(),new JsonString("left_arm"),missing);
+            if (!bindings.containsKey("right_arm") && doc.skeleton().names().contains("right_arm"))
+                right=subtree(doc.skeleton(),new JsonString("right_arm"),missing);
+        }
         var back = legacy ? subtree(doc.skeleton(),root.get("fpList"),missing) : Set.<Integer>of();
         return new CpmDefinition(series,parts,left,right,back,List.copyOf(missing));
     }

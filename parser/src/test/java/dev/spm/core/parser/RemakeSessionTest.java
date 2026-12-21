@@ -37,14 +37,57 @@ class RemakeSessionTest {
             var a=session.sample(0,0,input,token);
             assertEquals(2,a.pose().scaleAt(0,0));
             assertEquals("test.png",a.texture());
-            assertEquals(-3f/16,a.pose().translationAt(0,0));
-            assertEquals(Math.PI/2,a.pose().rotationAt(0,2),1e-6);
+            assertEquals(-2f/16,a.pose().translationAt(0,0));
+            assertEquals(0,a.pose().rotationAt(0,2),1e-6);
             assertSame(a,session.sample(0,0,input,token));
-            assertEquals(a.pose().translationAt(0,0),session.sample(0,1,input,token).pose().translationAt(0,0));
+            assertEquals(-3f/16,session.sample(0,1,input,token).pose().translationAt(0,0));
             assertThrows(IllegalArgumentException.class,()->session.sample(1,2,Map.of("isSneaking",1d),token));
             var b=session.sample(1,3,input,token).pose();
-            assertEquals(-4f/16,b.translationAt(0,0));
+            assertEquals(-3f/16,b.translationAt(0,0));
             assertEquals(2,b.scaleAt(0,0));
+        }
+        assertEquals(0,budget.used());
+    }
+
+    @Test void itemPoseInputsScaleAndPhysics() throws Exception {
+        String js="""
+            let b;
+            function init(e,m){ b=m.getBone("base"); b.physicalize(16,0,1,0,0); }
+            function update(e,m){
+                if(e.getPose()!=="swimming" || !m.isFirstPerson()) throw "pose";
+                if(e.getMainHandItem().isEmpty() || e.getInventoryItem(2).getId()!==7) throw "item";
+                b.setScale(e.getHeadPitch()+e.getInput("extra"));
+                b.setRotationZ(e.getAge()*20);
+            }
+            """;
+        var budget=new ResourceBudget(8<<20);
+        var input=Map.of("pose_swimming",1d,"is_first_person",1d,"main_hand_empty",0d,
+                         "inventory_2_id",7d,"head_pitch",2d,"extra",1d);
+        var token=new CancellationToken();
+        try(var result=box(budget);var session=new RemakeSession(result.models().get(0).asset(),js,budget)) {
+            session.sample(0,0,input,token);
+            var frame=session.sample(1,1,input,token);
+            assertEquals(3,frame.pose().scaleAt(0,2));
+            assertEquals(Math.toRadians(1),frame.pose().rotationAt(0,2),1e-6);
+            assertEquals(frame.pose().rotationAt(0,2),session.sample(1,2,input,token).pose().rotationAt(0,2));
+        }
+        assertEquals(0,budget.used());
+    }
+
+    @Test void boneArrayIterationAndRegistry() throws Exception {
+        String js="""
+            let bones;
+            function init(e,m){ bones=[m.getBone("base")]; }
+            function update(e,m){
+                if(e.getLeftHandItem().getItem()!=="minecraft:apple") throw "item";
+                for(let i=0;i<bones.length;i++){ bones[i].setScale(3); }
+            }
+            """;
+        var budget=new ResourceBudget(8<<20);
+        try(var result=box(budget);var session=new RemakeSession(result.models().get(0).asset(),js,budget,
+                Map.of(5L,"minecraft:apple"))) {
+            var frame=session.sample(0,0,Map.of("left_hand_item_id",5d),new CancellationToken());
+            assertEquals(3,frame.pose().scaleAt(0,0));
         }
         assertEquals(0,budget.used());
     }
@@ -52,7 +95,7 @@ class RemakeSessionTest {
     @Test void noHostEscapeOrUnboundedLoop() throws Exception {
         var budget=new ResourceBudget(8<<20);
         try (var result=box(budget)) {
-            for (String body:List.of("while(true) {}","Java.type('java.lang.System');","m.getClass();")) {
+            for (String body:List.of("for(;;) {}","while(true) {}","Java.type('java.lang.System');","m.getClass();")) {
                 try (var session=new RemakeSession(result.models().get(0).asset(),
                         "function update(e,m){"+body+"}",budget)) {
                     assertThrows(IllegalArgumentException.class,()->session.sample(0,0,Map.of(),new CancellationToken()));

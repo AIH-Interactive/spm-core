@@ -24,12 +24,38 @@ final class CpmImportTest {
             String data = switch (key.path()) {
                 case "pack/model.json" -> json;
                 case "pack/a.json","pack/b.geo.json" -> GEO;
+                case "pack/arm.json" -> GEO.replace("root","right_arm_c");
+                case "pack/extra.json" -> GEO.replace("root","tip_c").replace("\"tip\"","\"decoration\"")
+                        .replace("\"parent\":\"tip_c\"","\"parent\":\"root\"");
                 default -> throw new FileNotFoundException(key.path());
             };
             return new ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8));
         });
         return new SpmModelParser().importModel(new ImportRequest(source, FormatHint.AUTO,
                 DecodePolicy.conservative(),budget,new CancellationToken()));
+    }
+
+    @Test void impliedArmUsesHostParameterAndFirstPersonMask() throws Exception {
+        try(var result=parse("""
+                {"parts":[{"name":"arm.json"}],"skeleton":{"type":"biped","param":{"arm_interval":12}}}
+                """)) {
+            var doc=result.models().get(0).asset().document();
+            int host=doc.skeleton().parent(0);
+            assertEquals(2,host);
+            assertEquals(-6f/16,doc.skeleton().pivot(host,0));
+            assertTrue(dev.spm.core.format.cpm.CpmDefinition.from(doc).rightArm().contains(1));
+        }
+    }
+
+    @Test void remakeCanLinkToLaterPart() throws Exception {
+        try(var result=parse("""
+                {"parts":[{"name":"extra.json"},{"name":"a.json"}],"skeleton":{"type":"biped"}}
+                """)) {
+            var rig=result.models().get(0).asset().document().skeleton();
+            assertEquals(3,rig.parent(0));
+            assertEquals(2,rig.parent(1));
+        }
+        assertEquals(0,budget.used());
     }
 
     @Test void remakeCombinesPartsAndRemapsEveryIndex() throws Exception {

@@ -122,6 +122,10 @@ final class ScalarExpression {
         if (name.equals("pi") && n==0) return Math.PI;
         if (n==0) throw new IllegalArgumentException("Missing argument");
         double x=args.get(0).eval(v);
+        if (name.equals("in")) {
+            for (int i=1;i<n;i++) if (Math.abs(x-args.get(i).eval(v))<1e-6) return 1;
+            return 0;
+        }
         if (name.equals("min") || name.equals("max")) {
             for (int i=1;i<n;i++) {
                 double next=args.get(i).eval(v);

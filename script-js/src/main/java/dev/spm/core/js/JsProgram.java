@@ -180,6 +180,29 @@ public final class JsProgram {
             var no=take("else")?statement():null;
             return f->{f.step();if(truth(test.get(f)))yes.run(f);else if(no!=null)no.run(f);};
         }
+        if (take("for")) {
+            require("(");
+            boolean scoped=peek().equals("let") || peek().equals("const");
+            String binding=scoped && cursor+1<tokens.size()?tokens.get(cursor+1):null;
+            var init=statement();
+            Expression test=peek().equals(";")?f->true:expr(0);
+            require(";");
+            Statement update=peek().equals(")")?f->f.step():simple(false);
+            require(")");
+            var body=statement();
+            return f->{
+                Object old=binding==null?null:f.locals.get(binding);
+                try {
+                    init.run(f);
+                    while (truth(test.get(f))) { f.step();body.run(f);update.run(f); }
+                } finally {
+                    if (binding!=null) {
+                        if (old==null) f.locals.remove(binding);
+                        else f.locals.put(binding,old);
+                    }
+                }
+            };
+        }
         if (take("while")) {
             require("("); var test=expr(0); require(")");
             var body=statement();
@@ -201,10 +224,14 @@ public final class JsProgram {
             terminator();
             return f->{f.step();f.locals.put(name,value.get(f));};
         }
+        return simple(true);
+    }
+
+    private Statement simple(boolean terminated) {
         if (cursor+1<tokens.size() && List.of("=","+=","-=","*=","/=","++","--").contains(tokens.get(cursor+1))) {
             String name=identifier(), op=tokens.get(cursor++);
             Expression rhs=op.equals("++")||op.equals("--")?f->1d:expr(0);
-            terminator();
+            if (terminated) terminator();
             return f->{
                 f.step();
                 var target=f.locals.containsKey(name)?f.locals:f.globals;
@@ -214,7 +241,7 @@ public final class JsProgram {
             };
         }
         var e=expr(0);
-        terminator();
+        if (terminated) terminator();
         return f->{f.step();e.get(f);};
     }
 
@@ -266,6 +293,15 @@ public final class JsProgram {
         for(var e:args) out.add(e.get(f));
         return out;
     }
+    // Flat snapshots have identity semantics and cannot mutate a prior frame.
+    private static final class Sequence {
+        private final List<Object> values;
+        Sequence(List<Object> values) {
+            for (Object value:values) if (value instanceof Sequence) throw bad("Nested array");
+            this.values=List.copyOf(values);
+        }
+    }
+
     private Expression primary() {
         Expression result;
         String word=peek();
@@ -273,6 +309,19 @@ public final class JsProgram {
         if (take("!")) { var x=expr(6); return f->!truth(x.get(f)); }
         if (take("-")) { var x=expr(6); return f->-number(x.get(f)); }
         if (take("(")) {result=expr(0);require(")");}
+        else if (take("[")) {
+            var elements=new ArrayList<Expression>();
+            while (!take("]")) {
+                if (elements.size()>=256) throw bad("Array length limit");
+                elements.add(expr(0));
+                if (!take(",")) {require("]");break;}
+            }
+            result=f->{
+                var items=new ArrayList<Object>(elements.size());
+                for (var element:elements) { f.step();items.add(element.get(f)); }
+                return new Sequence(items);
+            };
+        }
         else if (take("true")) result=f->true;
         else if (take("false")) result=f->false;
         else if (take("null")||take("undefined")) result=f->Special.UNDEFINED;
@@ -293,10 +342,31 @@ public final class JsProgram {
             } else result=name.equals("Math")?f->Special.MATH:f->f.read(name);
         }
         int chain=0;
-        while (take(".")) {
+        while (peek().equals("[") || take(".")) {
             if (++chain>16) throw bad("Receiver chain limit");
             var object=result;
+            if (take("[")) {
+                var index=expr(0);
+                require("]");
+                result=f->{
+                    f.step();
+                    if (!(object.get(f) instanceof Sequence seq)) throw bad("Expected array");
+                    double i=number(index.get(f));
+                    if (i<0 || i>=seq.values.size() || i!=Math.floor(i)) return Special.UNDEFINED;
+                    return seq.values.get((int)i);
+                };
+                continue;
+            }
             String method=identifier();
+            if (method.equals("length")) {
+                result=f->{
+                    Object value=object.get(f);
+                    if (value instanceof Sequence seq) return (double)seq.values.size();
+                    if (value instanceof String text) return (double)text.length();
+                    throw bad("Expected array or string");
+                };
+                continue;
+            }
             if (!peek().equals("(") && method.equals("PI")) {
                 result=f->{if(object.get(f)!=Special.MATH) throw bad("Not Math");return Math.PI;};
                 continue;

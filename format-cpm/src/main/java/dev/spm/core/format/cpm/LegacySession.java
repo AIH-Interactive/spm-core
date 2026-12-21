@@ -149,10 +149,10 @@ public final class LegacySession implements AutoCloseable {
                 for(int k=0;k<5;k++) params[k]=channel(physics.values().get(k),0,get);
                 for(int j=0;j<3;j++) {
                     int index=3*i+j;
-                    var state=springs.getOrDefault(index,new Spring(t[index],0));
-                    if (advance) state=state.advance(t[index],params,j);
+                    var state=springs.getOrDefault(index,new Spring(Math.toDegrees(r[index]),0));
+                    if (advance) state=state.advance(Math.toDegrees(r[index]),params,j==2?2:1-j);
                     nextSprings.put(index,state);
-                    t[index]=(float)state.position();
+                    r[index]=(float)Math.toRadians(state.position());
                 }
             }
             colors[i]|=rgba(channel(bone.get("alpha"),1,get))<<24;

@@ -45,6 +45,8 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
         var root = pack.read(request.source().entry());
         if (root.containsKey("parts")) throw new IOException("Mixed Legacy and Remake definitions");
         var boxes = new StaticBoxes(quota);
+        var layers=new ArrayList<LegacyLayers.Layer>();
+        var images=new HashMap<ResourceKey,double[]>();
         var origins = new HashMap<String,double[]>();
         var anchors = new LinkedHashMap<String,double[]>();
         double[] dimensions = root.containsKey("textureSize") ? vector(root.get("textureSize"),2) : null;
@@ -69,16 +71,14 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
                 }
             }
             if (origins.putIfAbsent(id.value(),p)!=null) throw new IOException("Duplicate Legacy bone ID");
-            if (bone.get("texture") instanceof JsonString textureName) {
-                var local = pack.sibling(textureName.value());
-                if (texture!=null && !texture.equals(local)) throw unsupported(request,"Multiple Legacy textures");
-                texture = local;
+            var local=bone.get("texture") instanceof JsonString image?pack.sibling(image.value()):texture;
+            var grid=bone.containsKey("textureSize")?vector(bone.get("textureSize"),2):dimensions;
+            if (grid==null && local!=null) {
+                grid=images.get(local);
+                if (grid==null) {grid=pack.imageSize(local);images.put(local,grid);}
             }
-            if (bone.containsKey("textureSize")) {
-                var size = vector(bone.get("textureSize"),2);
-                if (dimensions!=null && !Arrays.equals(size,dimensions)) throw unsupported(request,"Multiple texture grids");
-                dimensions = size;
-            }
+            if (grid!=null && dimensions==null && Objects.equals(texture,local)) dimensions=grid;
+            layers.add(grid==null?null:new LegacyLayers.Layer(local,grid[0],grid[1]));
             double[] angles = bindVector(bone,"rotation",0);
             var cubes = new ArrayList<JsonValue>();
             for (var value : list(bone,"boxes")) {
@@ -109,11 +109,12 @@ public final class CpmLegacyAdapter extends StaticCpmAdapter {
             var p = anchor.getValue();
             boxes.bone(anchor.getKey(),null,vector(p[0],-p[1],p[2]),vector(0,0,0),false,List.of());
         }
-        if (dimensions==null && texture!=null) dimensions=pack.imageSize(texture);
-        if (dimensions==null) throw unsupported(request,"Inherited image size required");
+        var first=layers.stream().filter(Objects::nonNull).findFirst()
+                .orElseThrow(()->unsupported(request,"Inherited image size required"));
+        layers.replaceAll(layer->layer==null?first:layer);
         var result = new CpmGeometry(quota);
-        boxes.append(result,dimensions[0],dimensions[1],texture);
-        return result.finish(request.source().identity(),formatId(),root);
+        boxes.append(result,first.width(),first.height(),first.texture());
+        return LegacyLayers.split(result.finish(request.source().identity(),formatId(),root),layers,quota);
     }
 
     private static double[] anchor(String name, JsonObject root) throws IOException {
