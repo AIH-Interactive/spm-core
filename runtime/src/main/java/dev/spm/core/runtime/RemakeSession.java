@@ -24,7 +24,24 @@ public final class RemakeSession implements AutoCloseable {
     private Map<Integer,Motion> motions=Map.of();
     private Map<Integer,Spring> springs=Map.of();
     private final Map<Long,String> itemNames;
+    private static final List<String> SLOTS=List.of("head","body","left_arm","right_arm","left_leg","right_leg",
+            "builtin_boots_left_left_leg","builtin_boots_right_right_leg","builtin_cape_body",
+            "builtin_chestplate_body_body","builtin_chestplate_left_left_arm","builtin_chestplate_right_right_arm",
+            "builtin_elytra_none","builtin_item_left_left_arm","builtin_item_right_right_arm",
+            "builtin_leggings_body_body","builtin_leggings_left_left_leg","builtin_leggings_right_right_leg",
+            "builtin_helmet_head_head");
+    private BonePose slots=BonePose.identity(SLOTS.size());
     private Frame authored,frame;
+    private Map<String,ResourceKey> partTextures=Map.of();
+    /** Paths relative to the package entry, keyed by the script's part name. */
+    public synchronized Map<String,ResourceKey> partTextures() {return partTextures;}
+
+    /** Virtual equipment channels are separate from the geometry rig. */
+    public synchronized BonePose equipmentPose() {
+        if (closed) throw new IllegalStateException("Closed");
+        return slots;
+    }
+    public static List<String> equipmentNames() {return SLOTS;}
     private long lastTick,lastSample;
     private boolean closed;
 
@@ -39,7 +56,7 @@ public final class RemakeSession implements AutoCloseable {
             var doc=lease.document();
             if (!doc.sourceFormat().equals("cpm-remake")) throw new IllegalArgumentException("Expected Remake");
             int n=doc.skeleton().boneCount();
-            credits=budget.reserve(4096L+n*1024L+source.length()*96L);
+            credits=budget.reserve(4096L+(n+SLOTS.size())*1024L+source.length()*96L);
             try {
                 program=new JsProgram(source);
                 for (int i=0;i<n;i++) {
@@ -47,6 +64,7 @@ public final class RemakeSession implements AutoCloseable {
                     names.put(name,new Bone(i));
                     names.putIfAbsent(name.substring(name.indexOf('/')+1),new Bone(i));
                 }
+                for(int i=0;i<SLOTS.size();i++) names.putIfAbsent(SLOTS.get(i),new Bone(n+i));
                 authored=frame=new Frame(doc.bindPose(),"",Map.of());
             } catch (RuntimeException|Error e) {credits.close();throw e;}
         } catch (RuntimeException|Error e) {lease.close();throw e;}
@@ -66,7 +84,11 @@ public final class RemakeSession implements AutoCloseable {
         var updated=program.evaluate(globals,draft,List.of(Receiver.ENTITY,Receiver.MODEL),calls,token);
         var raw=draft.finish();
         var next=draft.simulate(tick,token);
+        var nextTextures=Map.copyOf(draft.overrides);
+        var nextSlots=draft.pose(draft.rig.boneCount(),SLOTS.size());
         token.check();
+        partTextures=nextTextures;
+        slots=nextSlots;
         authored=raw;
         motions=draft.settings;
         springs=draft.states;
@@ -99,6 +121,7 @@ public final class RemakeSession implements AutoCloseable {
         final boolean[] hidden,children;
         String texture;
         final long tick;
+        final Map<String,ResourceKey> overrides=new HashMap<>(partTextures);
         final Map<Integer,Motion> settings=new HashMap<>(motions);
         final Map<Integer,Spring> states=new HashMap<>(springs);
 
@@ -107,13 +130,31 @@ public final class RemakeSession implements AutoCloseable {
             this.inputs=Map.copyOf(inputs);
             this.rig=rig;
             var pose=frame.pose();
-            r=pose.rotations();t=pose.translations();s=pose.scales();
-            hidden=pose.ownHidden();children=pose.childrenHidden();
-            glow=pose.glow();colors=pose.colorsRgba();
+            int n=rig.boneCount(),total=n+SLOTS.size();
+            r=Arrays.copyOf(pose.rotations(),3*total);
+            t=Arrays.copyOf(pose.translations(),3*total);
+            s=Arrays.copyOf(pose.scales(),3*total);
+            hidden=Arrays.copyOf(pose.ownHidden(),total);
+            children=Arrays.copyOf(pose.childrenHidden(),total);
+            glow=Arrays.copyOf(pose.glow(),total);
+            colors=Arrays.copyOf(pose.colorsRgba(),total);
+            System.arraycopy(slots.rotations(),0,r,3*n,3*SLOTS.size());
+            System.arraycopy(slots.translations(),0,t,3*n,3*SLOTS.size());
+            System.arraycopy(slots.scales(),0,s,3*n,3*SLOTS.size());
+            System.arraycopy(slots.ownHidden(),0,hidden,n,SLOTS.size());
+            System.arraycopy(slots.glow(),0,glow,n,SLOTS.size());
+            System.arraycopy(slots.colorsRgba(),0,colors,n,SLOTS.size());
             texture=frame.texture();
             densities=new HashMap<>(frame.densities());
         }
-        Frame finish() {return new Frame(new BonePose(r,t,s,hidden,children,glow,colors),texture,densities);}
+        BonePose pose(int start,int count) {
+            int end=start+count;
+            return new BonePose(Arrays.copyOfRange(r,3*start,3*end),Arrays.copyOfRange(t,3*start,3*end),
+                    Arrays.copyOfRange(s,3*start,3*end),Arrays.copyOfRange(hidden,start,end),
+                    Arrays.copyOfRange(children,start,end),Arrays.copyOfRange(glow,start,end),
+                    Arrays.copyOfRange(colors,start,end));
+        }
+        Frame finish() { return new Frame(pose(0,rig.boneCount()),texture,densities); }
 
         Frame simulate(long now,CancellationToken token) {
             double dt=globals==null || now-lastTick>5 || now-lastTick<0?.05:(now-lastTick)*.05;
@@ -193,7 +234,7 @@ public final class RemakeSession implements AutoCloseable {
                 key=new StringBuilder("custom_key_down_"+index);
                 direct+="."+index;
             } else if (!args.isEmpty()) direct+="."+(args.get(0) instanceof String?text(args):(int)arg(args,0));
-            double value=input(direct,input(key.toString(),method.equals("getAge")?tick+input("partial",0):0));
+            double value=input(direct,input(key.toString(),method.equals("getAge")?tick+input("partial",0):method.equals("getScale")?1:0));
             if (flag) return value!=0;
             return value;
         }
@@ -208,7 +249,18 @@ public final class RemakeSession implements AutoCloseable {
             };
             if (receiver==Receiver.MODEL) return switch(method) {
                 case "getBone" -> names.get(text(args));
-                case "setTexture" -> {texture=new ResourceKey(text(args)).path();yield null;}
+                case "setTexture" -> {
+                    String value=text(args.size()>1?args.subList(1,2):args);
+                    ResourceKey key=new ResourceKey(value.endsWith(".png")?value:value+".png");
+                    texture=key.path();
+                    if (args.size()>1) {
+                        String part=text(args);
+                        if (!overrides.containsKey(part) && overrides.size()>=256)
+                            throw new IllegalArgumentException("Texture override limit");
+                        overrides.put(part,key);
+                    }
+                    yield null;
+                }
                 case "getParticle" -> new Particle(text(args));
                 case "isFirstPerson" -> input("isFirstPerson",input("is_first_person",0))!=0;
                 default -> throw new IllegalArgumentException("Unknown model method "+method);
@@ -271,7 +323,7 @@ public final class RemakeSession implements AutoCloseable {
                         r[k]=(float)((add?r[k]:0)+sign*Math.toRadians(value));
                     }
                     case "Position" -> {
-                        double rest=rig.pivot(i,j)-(rig.parent(i)<0?0:rig.pivot(rig.parent(i),j));
+                        double rest=i>=rig.boneCount()?0:rig.pivot(i,j)-(rig.parent(i)<0?0:rig.pivot(rig.parent(i),j));
                         double unit=j==0?-16:16;
                         if (get) return (rest+t[k])*unit;
                         t[k]=(float)((add?t[k]:-rest)+value/unit);
@@ -296,6 +348,8 @@ public final class RemakeSession implements AutoCloseable {
         if (closed) return;
         closed=true;
         authored=frame=null;
+        partTextures=Map.of();
+        slots=null;
         springs=Map.of();
         motions=Map.of();
         globals=null;

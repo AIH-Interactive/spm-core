@@ -8,7 +8,7 @@ import java.util.*;
 
 /** Partition rigid faces without duplicating the rig or re-parsing geometry for every texture. */
 final class LegacyLayers {
-    record Layer(ResourceKey texture,double width,double height) {}
+    record Layer(ResourceKey texture,double width,double height,String selector) {}
     private LegacyLayers() {}
 
     static ModelDocument split(ModelDocument doc,List<Layer> layers,BoundedJson.Quota quota) throws IOException {

@@ -14,6 +14,9 @@ public final class LegacySession implements AutoCloseable {
     private final Set<String> flags = new HashSet<>();
     private final Map<String,ScalarExpression.Node> compiled = new HashMap<>();
     private Map<String,Double> current = new LinkedHashMap<>(), previous;
+    private record Selector(ScalarExpression.Node expression,String directory) {}
+    private final Map<Integer,Selector> selectors=new LinkedHashMap<>();
+    private Map<Integer,Optional<ResourceKey>> textures=Map.of();
     private long last;
     private boolean started,closed;
     private Map<Integer,Spring> springs = Map.of();
@@ -53,6 +56,23 @@ public final class LegacySession implements AutoCloseable {
                     }
                 }
                 previous=current;
+                var definitions=((JsonArray)root.get("bones")).values();
+                String[] keys=new String[doc.skeleton().boneCount()];
+                for (int index:doc.skeleton().evaluationOrder()) {
+                    if (index>=definitions.size()) continue;
+                    var bone=(JsonObject)definitions.get(index);
+                    if (bone.get("texture") instanceof JsonString name) keys[index]=name.value();
+                    else if (doc.skeleton().parent(index)>=0) keys[index]=keys[doc.skeleton().parent(index)];
+                }
+                for (var mesh:doc.meshes()) {
+                    if (mesh.faces().isEmpty()) continue;
+                    String key=keys[mesh.faces().get(0).boneIndex()];
+                    if (key==null || !key.startsWith("if(")) continue;
+                    var resources=doc.materials().get(mesh.materialIndex()).resources();
+                    String path=resources.isEmpty()?"":resources.get(0).path();
+                    selectors.put(mesh.materialIndex(),new Selector(compiled.computeIfAbsent(key,ScalarExpression::compile),
+                            path.substring(0,path.lastIndexOf('/')+1)));
+                }
             } catch (RuntimeException | Error e) { reservation.close(); throw e; }
         } catch (RuntimeException | Error e) { lease.close(); throw e; }
     }
@@ -84,6 +104,9 @@ public final class LegacySession implements AutoCloseable {
     }
     private static int rgba(double channel) { return (int)Math.round(Math.max(0,Math.min(1,channel))*255); }
 
+    /** Selected resources by material. Empty values denote the host player skin. */
+    public synchronized Map<Integer,Optional<ResourceKey>> textureOverrides() { return textures; }
+
     public synchronized BonePose sample(long tick,double partial,Map<String,Double> inputs,CancellationToken token) {
         if (closed) throw new IllegalStateException("Closed Legacy session");
         if (!Double.isFinite(partial) || partial<0 || partial>1 || (started && tick<last))
@@ -94,14 +117,15 @@ public final class LegacySession implements AutoCloseable {
         var next=new LinkedHashMap<>(current);
         var nextSprings=new HashMap<>(springs);
         var env=new HashMap<String,Double>(inputs);
-        ToDoubleFunction<String> get=name->env.getOrDefault(name,0d);
+        var random=new SplittableRandom(tick);
+        ToDoubleFunction<String> get=name->name.equals("$random")?random.nextDouble():env.getOrDefault(name,name.startsWith("item.")?-1d:0d);
         current.forEach((k,v)->{
             env.put(k,v);
             env.put("tvl."+k,previous.get(k));
             env.put("tvc."+k,v);
             env.put("tv."+k,v);
         });
-        if (advance) variables.forEach((key,node)->{ token.check(); env.put(key,node.eval(get)); });
+        if (advance) variables.forEach((key,node)->{ token.check(); double value=node.eval(get); env.put(key,value); env.put("var."+key,value); });
         if (advance) updates.forEach((key,node)->{
             token.check();
             double v=normalize(key,node.eval(get));
@@ -113,7 +137,7 @@ public final class LegacySession implements AutoCloseable {
             env.put("tvl."+key,old.get(key));
             env.put("tv."+key,flags.contains(key)?v:old.get(key)+(v-old.get(key))*partial);
         });
-        variables.forEach((key,node)->{ token.check(); env.put(key,node.eval(get)); });
+        variables.forEach((key,node)->{ token.check(); double value=node.eval(get); env.put(key,value); env.put("var."+key,value); });
         var doc=lease.document();
         var skeleton=doc.skeleton();
         var bones=((JsonArray)doc.metadata().get("bones")).values();
@@ -125,10 +149,15 @@ public final class LegacySession implements AutoCloseable {
             token.check();
             if (i>=bones.size()) {
                 String prefix="anchor."+skeleton.names().get(i)+".";
+                String anchor=skeleton.names().get(i);
+                var overrides=doc.metadata().get("skeleton") instanceof JsonObject o?o:null;
+                String key=overrides!=null && overrides.containsKey(anchor)?anchor:anchor.replace("_overlay","")+"_all";
                 for(int j=0;j<3;j++) {
                     s[i*3+j]=1;
                     r[i*3+j]=(float)get.applyAsDouble(prefix+"rotation."+"xyz".charAt(j));
                     t[i*3+j]=(float)get.applyAsDouble(prefix+"position."+"xyz".charAt(j));
+                    if (overrides!=null && overrides.containsKey(key))
+                        t[i*3+j]+=(float)(axis(overrides,key,j,0,get)*(j==2?1:-1)/16-skeleton.pivot(i,j));
                 }
                 colors[i]=-1;
                 glow[i]=255;
@@ -159,8 +188,16 @@ public final class LegacySession implements AutoCloseable {
             hidden[i]=channel(bone.get("visible"),1,get)==0;
             glow[i]=channel(bone.get("emissive"),0,get)!=0?15:255;
         }
+        var selected=new LinkedHashMap<Integer,Optional<ResourceKey>>();
+        selectors.forEach((index,selector)->{
+            token.check();
+            String symbol=LegacyTexture.select(doc.metadata(),selector.expression,get);
+            selected.put(index,symbol.equals("tex.skin")?Optional.empty():
+                    Optional.of(new ResourceKey(selector.directory+symbol.substring(4)+".png")));
+        });
         var frame=new BonePose(r,t,s,hidden,new boolean[n],glow,colors);
         token.check();
+        textures=Map.copyOf(selected);
         previous=old;
         current=next;
         springs=nextSprings;
@@ -172,6 +209,8 @@ public final class LegacySession implements AutoCloseable {
     @Override public synchronized void close() {
         if (closed) return;
         closed=true;
+        selectors.clear();
+        textures=Map.of();
         compiled.clear();
         variables.clear();
         updates.clear();

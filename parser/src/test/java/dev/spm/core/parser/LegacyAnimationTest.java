@@ -31,6 +31,28 @@ class LegacyAnimationTest {
         assertEquals(0,budget.used());
     }
 
+    @Test void conditionalLayerChangesWithHealthAndKeepsDirectory() throws Exception {
+        byte[] bytes="""
+            {"modelId":"layers","textureSize":[16,16],"bones":[
+             {"id":"base","texture":"if(health<10,tex.red,tex.green)","attached":["cape"]},
+             {"id":"child","parent":"base","boxes":[{"coordinates":[0,0,0,1,1,1]}]}]}
+            """.getBytes(StandardCharsets.UTF_8);
+        var budget=new ResourceBudget(1<<20);
+        var token=new CancellationToken();
+        var source=new ModelSource("layers",new ResourceKey("dir/model.json"),k->new ByteArrayInputStream(bytes));
+        try(var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,token));
+            var session=new LegacySession(result.models().get(0).asset(),budget)) {
+            var doc=result.models().get(0).asset().document();
+            assertEquals("cape",CpmDefinition.attachments(doc).get(0).slot());
+            session.sample(0,0,Map.of("health",15d),token);
+            assertEquals("dir/green.png",session.textureOverrides().get(0).orElseThrow().path());
+            session.sample(1,0,Map.of("health",5d),token);
+            assertEquals("dir/red.png",session.textureOverrides().get(0).orElseThrow().path());
+        }
+        assertEquals(0,budget.used());
+    }
+
     @Test void separateGridsShareRig() throws Exception {
         byte[] bytes="""
             {"modelId":"layers","texture":"a.png","textureSize":[16,16],"bones":[

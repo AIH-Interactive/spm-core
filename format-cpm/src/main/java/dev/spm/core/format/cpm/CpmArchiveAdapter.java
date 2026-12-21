@@ -79,6 +79,7 @@ public final class CpmArchiveAdapter extends StaticCpmAdapter {
         if (doc.containsKey("bones") && doc.containsKey("parts")) throw new IOException("Ambiguous CPM series");
         StaticCpmAdapter adapter;
         if (doc.containsKey("parts")) adapter=new CpmRemakeAdapter();
+        else if (CpmLegacyAdapter.isDefault(doc)) adapter=new CpmLegacyAdapter();
         else if (doc.containsKey("bones") && (doc.containsKey("modelId") || doc.containsKey("tickVars") ||
                 doc.get("bones") instanceof ModelDocument.JsonArray bones && !bones.values().isEmpty() &&
                 bones.values().get(0) instanceof ModelDocument.JsonObject bone && bone.containsKey("id")))

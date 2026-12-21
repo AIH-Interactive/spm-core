@@ -92,6 +92,31 @@ class RemakeSessionTest {
         assertEquals(0,budget.used());
     }
 
+    @Test void equipmentAndNestedKeyframes() throws Exception {
+        String js="""
+            var slots,frames;
+            function init(e,m){
+                slots=[m.getBone("builtin_cape_body")]
+                frames=[[0,1],[1,2]]
+                for(var i in slots) { slots[i].setScale(frames[1][1]); }
+            }
+            function update(e,m){
+                switch(e.getPose()){
+                    case "swimming": m.getBone("base").setVisible(false);break;
+                    default: m.getBone("base").setVisible(true);
+                }
+            }
+            """;
+        var budget=new ResourceBudget(8<<20);
+        try(var result=box(budget);var session=new RemakeSession(result.models().get(0).asset(),js,budget)) {
+            var token=new CancellationToken();
+            assertTrue(session.sample(0,0,Map.of("pose_swimming",1d),token).pose().ownHidden()[0]);
+            assertEquals(2,session.equipmentPose().scaleAt(RemakeSession.equipmentNames().indexOf("builtin_cape_body"),0));
+            assertFalse(session.sample(1,0,Map.of(),token).pose().ownHidden()[0]);
+        }
+        assertEquals(0,budget.used());
+    }
+
     @Test void noHostEscapeOrUnboundedLoop() throws Exception {
         var budget=new ResourceBudget(8<<20);
         try (var result=box(budget)) {

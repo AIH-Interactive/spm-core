@@ -21,16 +21,17 @@ public final class CpmRemakeAdapter extends StaticCpmAdapter {
     }
 
     @Override public boolean acceptsDocument(ImportRequest request, byte[] bytes, DocumentProbe probe) {
-        if (!isModel(request.source().entry()) || !probe.hasKey("parts")) return false;
+        if (!isModel(request.source().entry())) return false;
+        if (!probe.hasKey("parts")) return !probe.hasKey("bones") && CpmPackage.relaxedProbe(request,bytes,"parts");
         if (probe.hasKey("skeleton")) return true;
         if (!(probe instanceof JsonKeys keys)) return false;
         return keys.document().get("parts") instanceof JsonArray parts && !parts.values().isEmpty()
                 && parts.values().get(0) instanceof JsonObject first && first.get("name") instanceof JsonString name
-                && name.value().endsWith(".json");
+                && (name.value().endsWith(".json") || probe.hasKey("accessory") || probe.hasKey("author"));
     }
 
     @Override String previewWarning() {
-        return "Static CPM preview only. Skeleton attachments, double-sided state, scripts and effects are not evaluated.";
+        return "Static Remake bind pose. Script execution requires an authorised session. Hosts apply attachments and material flags.";
     }
 
     @Override ModelDocument decode(ImportRequest request, CpmPackage pack, BoundedJson.Quota quota,
@@ -49,7 +50,7 @@ public final class CpmRemakeAdapter extends StaticCpmAdapter {
             request.cancellation().check();
             if (!(raw instanceof JsonObject part) || !(part.get("name") instanceof JsonString name))
                 throw new IOException("Missing CPM part name");
-            var key = pack.sibling(name.value());
+            var key = pack.sibling(name.value().endsWith(".json")?name.value():name.value()+".json");
             if (!key.path().endsWith(".json") || key.equals(entry) || !seen.add(key))
                 throw new IOException("Invalid or duplicate CPM part");
             if (part.containsKey("double_face") && !(part.get("double_face") instanceof JsonBoolean))
@@ -59,7 +60,7 @@ public final class CpmRemakeAdapter extends StaticCpmAdapter {
                 if (!(part.get("texture") instanceof JsonString value)) throw new IOException("Invalid texture");
                 if (value.value().contains(":"))
                     throw CpmPackage.failure(key,ImportErrorCode.UNSUPPORTED_FEATURE,"External texture",null);
-                texture = pack.sibling(value.value());
+                texture = pack.sibling(value.value().endsWith(".png")?value.value():value.value()+".png");
             }
             var file=pack.read(key);
             geometry.addFile(file,texture);

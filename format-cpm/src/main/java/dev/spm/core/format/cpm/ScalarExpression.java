@@ -31,7 +31,7 @@ final class ScalarExpression {
 
     private static final String[][] OPS={{"||"},{"&&"},{"==","!="},{"<=",">=","<",">"},{"+","-"},{"*","/","%"}};
     private Node expr(int min,int depth) {
-        if (++nodes>256 || depth>48) throw invalid();
+        if (++nodes>1024 || depth>48) throw invalid();
         Node left=primary(depth+1);
         loop: while(true) {
             for (int rank=min;rank<OPS.length;rank++) {
@@ -76,7 +76,7 @@ final class ScalarExpression {
             double n=finite(Double.parseDouble(text.substring(start,at)));
             return v->n;
         }
-        while (at<text.length() && (Character.isLetterOrDigit(text.charAt(at))||"_.$".indexOf(text.charAt(at))>=0)) at++;
+        while (at<text.length() && (Character.isLetterOrDigit(text.charAt(at))||"_.$".indexOf(text.charAt(at))>=0 || (text.charAt(at)==':' && text.startsWith("item.",start)))) at++;
         if (at==start) throw invalid();
         String name=text.substring(start,at);
         if (!eat("(")) return switch(name) {
@@ -119,6 +119,7 @@ final class ScalarExpression {
             return args.get(n-1).eval(v);
         }
         if (name.equals("time") && n==0) return v.applyAsDouble("time");
+        if (name.equals("random") && n==0) return v.applyAsDouble("$random");
         if (name.equals("pi") && n==0) return Math.PI;
         if (n==0) throw new IllegalArgumentException("Missing argument");
         double x=args.get(0).eval(v);

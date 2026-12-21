@@ -20,6 +20,7 @@ public final class JsProgram {
     private final List<Statement> top=new ArrayList<>();
     private final List<String> tokens=new ArrayList<>();
     private int cursor,depth;
+    private final BitSet newlines=new BitSet();
 
     public JsProgram(String source) {
         if (source.length()>262144) throw bad("Source limit");
@@ -47,6 +48,22 @@ public final class JsProgram {
             if (fn!=null) f.invoke(fn,new ArrayList<>(args));
         }
         token.check();
+        // Count unique reachable values before publishing the next persistent snapshot.
+        var seen=Collections.newSetFromMap(new IdentityHashMap<Object,Boolean>());
+        var work=new ArrayDeque<Object>(f.globals.values());
+        int remaining=1<<20;
+        while (!work.isEmpty()) {
+            token.check();
+            Object value=work.removeLast();
+            if (!seen.add(value)) continue;
+            remaining-=48;
+            if (value instanceof String text) remaining-=text.length()*2;
+            if (value instanceof Sequence array) {
+                remaining-=array.values.size()*8;
+                work.addAll(array.values);
+            }
+            if (remaining<0) throw bad("Script state limit");
+        }
         return Map.copyOf(f.globals);
     }
 
@@ -100,9 +117,12 @@ public final class JsProgram {
         for (int i=0;i<n;) {
             if (tokens.size()>=32768) throw bad("Token limit");
             char c=s.charAt(i);
-            if (Character.isWhitespace(c)) {i++;continue;}
+            if (Character.isWhitespace(c)) {
+                if (c==10 || c==13) newlines.set(tokens.size());
+                i++;continue;
+            }
             if (s.startsWith("//",i)) {
-                int end=s.indexOf('\n',i+2); i=end<0?n:end+1; continue;
+                int end=s.indexOf('\n',i+2); newlines.set(tokens.size()); i=end<0?n:end+1; continue;
             }
             if (s.startsWith("/*",i)) {
                 int end=s.indexOf("*/",i+2);
@@ -155,13 +175,13 @@ public final class JsProgram {
     private void require(String value) { if (!take(value)) throw bad("Expected "+value+" at token "+cursor); }
     private String identifier() {
         String name=peek();
-        if (name.isEmpty() || !Character.isJavaIdentifierStart(name.charAt(0))) throw bad("Expected identifier");
+        if (name.isEmpty() || !Character.isJavaIdentifierStart(name.charAt(0))) throw bad("Expected identifier at "+cursor);
         cursor++;
         return name;
     }
     private void enter() { if (++depth>48) throw bad("Syntax depth"); }
     private void terminator() {
-        if (!take(";") && !peek().isEmpty() && !peek().equals("}")) throw bad("Expected semicolon at "+cursor);
+        if (!take(";") && !newlines.get(cursor) && !peek().isEmpty() && !peek().equals("}")) throw bad("Expected semicolon at "+cursor);
     }
     private Statement statement() {
         enter();
@@ -180,10 +200,69 @@ public final class JsProgram {
             var no=take("else")?statement():null;
             return f->{f.step();if(truth(test.get(f)))yes.run(f);else if(no!=null)no.run(f);};
         }
+        if (take("switch")) {
+            require("(");var selector=expr(0);require(")");require("{");
+            var labels=new ArrayList<Expression>();
+            var branches=new ArrayList<List<Statement>>();
+            var stops=new BitSet();
+            int fallback=-1;
+            while (!take("}")) {
+                if (take("case")) labels.add(expr(0));
+                else {
+                    require("default");
+                    if (fallback>=0) throw bad("Duplicate default");
+                    fallback=labels.size();
+                    labels.add(null);
+                }
+                require(":");
+                var statements=new ArrayList<Statement>();
+                while(!List.of("case","default","}").contains(peek())) {
+                    if(take("break")) {terminator();stops.set(branches.size());break;}
+                    statements.add(statement());
+                }
+                branches.add(statements);
+            }
+            int otherwise=fallback;
+            return f->{
+                Object key=selector.get(f);
+                int index=otherwise;
+                for(int i=0;i<labels.size();i++) {
+                    f.step();
+                    if(labels.get(i)!=null && key.equals(labels.get(i).get(f))) {index=i;break;}
+                }
+                for(int i=index;i>=0 && i<branches.size();i++) {
+                    f.step();
+                    for(var child:branches.get(i)) child.run(f);
+                    if(stops.get(i)) break;
+                }
+            };
+        }
         if (take("for")) {
             require("(");
             boolean scoped=peek().equals("let") || peek().equals("const");
             String binding=scoped && cursor+1<tokens.size()?tokens.get(cursor+1):null;
+            if (cursor+2<tokens.size() && (scoped || peek().equals("var"))
+                    && tokens.get(cursor+2).equals("in")) {
+                cursor++;
+                String name=identifier();
+                require("in");
+                var array=expr(0);
+                require(")");
+                var body=statement();
+                return f->{
+                    if (!(array.get(f) instanceof Sequence seq)) throw bad("Expected array");
+                    Object old=f.locals.get(name);
+                    try {
+                        for (int i=0;i<seq.values.size();i++) {
+                            f.step();
+                            f.locals.put(name,(double)i);
+                            body.run(f);
+                        }
+                    } finally {
+                        if(scoped) {if(old==null)f.locals.remove(name);else f.locals.put(name,old);}
+                    }
+                };
+            }
             var init=statement();
             Expression test=peek().equals(";")?f->true:expr(0);
             require(";");
@@ -219,10 +298,14 @@ public final class JsProgram {
             return f->{value.get(f);throw bad("Script exception");};
         }
         if (take("var")||take("let")||take("const")) {
-            String name=identifier();
-            Expression value=take("=")?expr(0):f->Special.UNDEFINED;
+            var declarations=new ArrayList<Statement>();
+            do {
+                String name=identifier();
+                Expression value=take("=")?expr(0):f->Special.UNDEFINED;
+                declarations.add(f->{f.step();f.locals.put(name,value.get(f));});
+            } while (take(","));
             terminator();
-            return f->{f.step();f.locals.put(name,value.get(f));};
+            return f->{for(var declaration:declarations)declaration.run(f);};
         }
         return simple(true);
     }
@@ -235,7 +318,7 @@ public final class JsProgram {
             return f->{
                 f.step();
                 var target=f.locals.containsKey(name)?f.locals:f.globals;
-                if (!target.containsKey(name)) throw bad("Undeclared assignment");
+                if (!target.containsKey(name) && (!op.equals("=") || target.size()>=4096)) throw bad("Undeclared assignment");
                 Object v=op.equals("=")?rhs.get(f):apply(op.substring(0,1),f.read(name),rhs.get(f));
                 target.put(name,v);
             };
@@ -246,7 +329,7 @@ public final class JsProgram {
     }
 
     private static final List<List<String>> OPS=List.of(List.of("||"),List.of("&&"),
-            List.of("==","!=","===","!=="),List.of("<","<=",">",">="),List.of("+","-"),List.of("*","/","%"));
+            List.of("|"),List.of("&"),List.of("==","!=","===","!=="),List.of("<","<=",">",">="),List.of("+","-"),List.of("*","/","%"));
     private Expression expr(int min) {
         enter();
         try {
@@ -293,11 +376,15 @@ public final class JsProgram {
         for(var e:args) out.add(e.get(f));
         return out;
     }
-    // Flat snapshots have identity semantics and cannot mutate a prior frame.
+    // Immutable array snapshots have identity semantics and cannot mutate a prior frame.
     private static final class Sequence {
         private final List<Object> values;
+        private final int depth;
         Sequence(List<Object> values) {
-            for (Object value:values) if (value instanceof Sequence) throw bad("Nested array");
+            int max=0;
+            for (Object value:values) if (value instanceof Sequence seq) max=Math.max(max,seq.depth);
+            depth=max+1;
+            if(depth>8) throw bad("Array nesting limit");
             this.values=List.copyOf(values);
         }
     }
@@ -306,9 +393,10 @@ public final class JsProgram {
         Expression result;
         String word=peek();
         if (word.isEmpty()) throw bad("Missing expression");
-        if (take("!")) { var x=expr(6); return f->!truth(x.get(f)); }
-        if (take("-")) { var x=expr(6); return f->-number(x.get(f)); }
+        if (take("!")) { var x=expr(OPS.size()); return f->!truth(x.get(f)); }
+        if (take("-")) { var x=expr(OPS.size()); return f->-number(x.get(f)); }
         if (take("(")) {result=expr(0);require(")");}
+        else if (take("{")) {require("}");result=f->new Sequence(List.of());}
         else if (take("[")) {
             var elements=new ArrayList<Expression>();
             while (!take("]")) {
@@ -335,6 +423,7 @@ public final class JsProgram {
             if (take("(")) {
                 var args=arguments();
                 result=f->{
+                    if(name.equals("isNaN") && args.size()==1) return Double.isNaN(number(args.get(0).get(f)));
                     var fn=functions.get(name);
                     if (fn==null) throw bad("Unknown function "+name);
                     return f.invoke(fn,values(args,f));
@@ -346,12 +435,17 @@ public final class JsProgram {
             if (++chain>16) throw bad("Receiver chain limit");
             var object=result;
             if (take("[")) {
-                var index=expr(0);
+                var indices=new ArrayList<Expression>();
+                do {indices.add(expr(0));} while (take(","));
                 require("]");
                 result=f->{
                     f.step();
-                    if (!(object.get(f) instanceof Sequence seq)) throw bad("Expected array");
-                    double i=number(index.get(f));
+                    Object value=object.get(f);
+                    Object subscript=Special.UNDEFINED;
+                    for(var index:indices) {f.step();subscript=index.get(f);}
+                    if (value instanceof Double) return Special.UNDEFINED;
+                    if (!(value instanceof Sequence seq)) throw bad("Expected array");
+                    double i=number(subscript);
                     if (i<0 || i>=seq.values.size() || i!=Math.floor(i)) return Special.UNDEFINED;
                     return seq.values.get((int)i);
                 };
@@ -378,7 +472,7 @@ public final class JsProgram {
                 Object receiver=object.get(f);
                 var vs=values(args,f);
                 if (receiver==Special.MATH) return math(method,vs);
-                if (!(receiver instanceof Handle handle)) throw bad("Invalid receiver");
+                if (!(receiver instanceof Handle handle)) throw bad("Invalid receiver for "+method);
                 Object value=f.host.call(handle,method,vs);
                 return value==null?Special.UNDEFINED:value;
             };
@@ -387,10 +481,19 @@ public final class JsProgram {
     }
     private static boolean truth(Object x) {
         return x!=Special.UNDEFINED && !Boolean.FALSE.equals(x) && !"".equals(x) &&
-                (!(x instanceof Double d) || d!=0);
+                (!(x instanceof Double d) || d!=0 && !d.isNaN());
     }
     private static double number(Object x) {
-        if (x instanceof Number n) return finite(n.doubleValue());
+        if (x instanceof Number n) return n.doubleValue();
+        if (x==Special.UNDEFINED) return Double.NaN;
+        if (x instanceof Sequence seq) {
+            if (seq.values.isEmpty()) return 0;
+            return seq.values.size()==1?number(seq.values.get(0)):Double.NaN;
+        }
+        if (x instanceof String text) {
+            if(text.isBlank())return 0;
+            try {return Double.parseDouble(text);} catch (NumberFormatException ignored) {return Double.NaN;}
+        }
         if (x instanceof Boolean b) return b?1:0;
         throw bad("Expected number");
     }
@@ -398,14 +501,28 @@ public final class JsProgram {
         if (!Double.isFinite(n)) throw bad("Non-finite number");
         return n;
     }
+    private static String string(Object value) {
+        if (value instanceof Double d && d==d.longValue()) return Long.toString(d.longValue());
+        if (value instanceof String || value instanceof Double || value instanceof Boolean) return value.toString();
+        throw bad("Expected primitive");
+    }
     private static Object apply(String op,Object a,Object b) {
+        if ((a instanceof Double x && x.isNaN()) || (b instanceof Double y && y.isNaN()))
+            if (op.equals("==") || op.equals("===") || op.equals("!=") || op.equals("!==")) return op.startsWith("!");
         if (op.equals("==")||op.equals("===")) return a.equals(b);
         if (op.equals("!=")||op.equals("!==")) return !a.equals(b);
+        if (op.equals("+") && (a instanceof String || b instanceof String)) {
+            String result=string(a)+string(b);
+            if (result.length()>4096) throw bad("String limit");
+            return result;
+        }
         double x=number(a),y=number(b);
         return switch(op) {
             case "<" -> x<y; case ">" -> x>y; case "<=" -> x<=y; case ">=" -> x>=y;
-            case "+" -> finite(x+y); case "-" -> finite(x-y); case "*" -> finite(x*y);
-            case "/" -> finite(x/y); case "%" -> finite(x%y);
+            case "&" -> (double)((int)x & (int)y);
+            case "|" -> (double)((int)x | (int)y);
+            case "+" -> x+y; case "-" -> x-y; case "*" -> x*y;
+            case "/" -> x/y; case "%" -> x%y;
             default -> throw bad(op);
         };
     }

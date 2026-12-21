@@ -47,6 +47,30 @@ final class CpmImportTest {
         }
     }
 
+    @Test void commentsAliasesAndLastMemberAreScopedToCpm() throws Exception {
+        try (var result=parse("""
+                {"name":"test","url":"https://example.org", // author note
+                 "accessory":true,"addons":{"root":"helmet"},
+                 "parts":[{"name":"a","texture":"first","texture":"second"}]}
+                """)) {
+            var doc=result.models().get(0).asset().document();
+            assertEquals("pack/second.png",doc.materials().get(0).resources().get(0).path());
+            assertEquals("helmet",dev.spm.core.format.cpm.CpmDefinition.attachments(doc).get(0).slot());
+        }
+        assertEquals(0,budget.used());
+    }
+
+    @Test void explicitDefaultHasNoCustomGeometry() throws Exception {
+        try (var result=parse("""
+                {"modelId":"default","modelName":"Default"}
+                """)) {
+            var doc=result.models().get(0).asset().document();
+            assertEquals("cpm-legacy",doc.sourceFormat());
+            assertTrue(doc.meshes().isEmpty());
+        }
+        assertEquals(0,budget.used());
+    }
+
     @Test void remakeCanLinkToLaterPart() throws Exception {
         try(var result=parse("""
                 {"parts":[{"name":"extra.json"},{"name":"a.json"}],"skeleton":{"type":"biped"}}

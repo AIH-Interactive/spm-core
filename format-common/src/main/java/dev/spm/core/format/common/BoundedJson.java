@@ -20,23 +20,44 @@ public final class BoundedJson {
     private BoundedJson() {}
     /** Reads into an existing construction quota, which the caller keeps live until its IR is complete. */
     public static JsonObject read(byte[] bytes, Quota quota) throws IOException {
+        return read(bytes,quota,false);
+    }
+
+    /** Opt-in CPM author files use comments and the last occurrence of a duplicate member. */
+    public static JsonObject readCpm(byte[] bytes,Quota quota) throws IOException {
+        return read(bytes,quota,true);
+    }
+
+    private static JsonObject read(byte[] bytes,Quota quota,boolean cpm) throws IOException {
         Objects.requireNonNull(bytes); Objects.requireNonNull(quota);
         quota.cancellation.check();
         if (bytes.length > quota.policy.maxInputBytes()) throw new IOException("JSON input limit exceeded");
         quota.charge(Math.multiplyExact((long) bytes.length, 5));
         byte[] snapshot = bytes.clone();
+        if (cpm) stripLineComments(snapshot);
         preflight(snapshot, quota.policy, quota.cancellation);
         String text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(snapshot)).toString();
         try (var reader = new JsonReader(new StringReader(text))) {
             reader.setLenient(false);
-            JsonValue root = value(reader, quota, 0);
+            JsonValue root = value(reader, quota, 0,cpm);
             if (!(root instanceof JsonObject object)) throw new IOException("Expected JSON object document");
             if (reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Trailing JSON input");
             quota.cancellation.check();
             return object;
         } catch (IllegalArgumentException | ArithmeticException exception) {
             throw new IOException("Invalid JSON document", exception);
+        }
+    }
+
+    private static void stripLineComments(byte[] data) {
+        boolean quoted=false;
+        for(int i=0;i<data.length;i++) {
+            if(quoted && data[i]==92) {i++;continue;}
+            if(data[i]==34) quoted=!quoted;
+            if(!quoted && data[i]==47 && i+1<data.length && data[i+1]==47) {
+                while(i<data.length && data[i]!=10 && data[i]!=13) data[i++]=32;
+            }
         }
     }
 
@@ -71,17 +92,18 @@ public final class BoundedJson {
         if (string || depth!=0) throw new IOException("Truncated JSON document");
     }
 
-    private static JsonValue value(JsonReader reader,Quota quota,int depth) throws IOException {
+    private static JsonValue value(JsonReader reader,Quota quota,int depth,boolean cpm) throws IOException {
         quota.node();
         if (depth>Math.min(quota.policy.maxDepth(),256)) throw new IOException("JSON depth limit exceeded");
         switch (reader.peek()) {
             case BEGIN_OBJECT: {
                 var values=new LinkedHashMap<String,JsonValue>(); reader.beginObject();
+                int members=0;
                 while (reader.hasNext()) {
-                    if(values.size()>=quota.policy.maxCollectionEntries())throw new DecodeLimitException(ImportErrorCode.COLLECTION_LIMIT,"JSON object entry limit exceeded");
+                    if(members++>=quota.policy.maxCollectionEntries())throw new DecodeLimitException(ImportErrorCode.COLLECTION_LIMIT,"JSON object entry limit exceeded");
                     String name=reader.nextName(); quota.string(name);
-                    if (values.containsKey(name)) throw new IOException("Duplicate JSON object member: "+name);
-                    values.put(name,value(reader,quota,depth+1));
+                    if (!cpm && values.containsKey(name)) throw new IOException("Duplicate JSON object member: "+name);
+                    values.put(name,value(reader,quota,depth+1,cpm));
                 }
                 reader.endObject(); return new JsonObject(values);
             }
@@ -89,7 +111,7 @@ public final class BoundedJson {
                 var values=new ArrayList<JsonValue>(); reader.beginArray();
                 while (reader.hasNext()) {
                     if(values.size()>=quota.policy.maxCollectionEntries())throw new DecodeLimitException(ImportErrorCode.COLLECTION_LIMIT,"JSON array entry limit exceeded");
-                    values.add(value(reader,quota,depth+1));
+                    values.add(value(reader,quota,depth+1,cpm));
                 }
                 reader.endArray(); return new JsonArray(values);
             }

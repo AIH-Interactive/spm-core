@@ -23,6 +23,14 @@ final class CpmPackage {
         directory = path.substring(0,path.lastIndexOf('/')+1);
     }
 
+    static boolean relaxedProbe(ImportRequest request,byte[] bytes,String marker) {
+        try(var quota=new BoundedJson.Quota(request.policy(),request.budget(),request.cancellation())) {
+            var root=BoundedJson.readCpm(bytes,quota);
+            return root.containsKey(marker) && (marker.equals("bones")?root.containsKey("modelId"):
+                    root.containsKey("skeleton") || root.containsKey("accessory"));
+        } catch (IOException e) {return false;}
+    }
+
     ResourceKey sibling(String name) throws IOException {
         quota.charge(96L+4L*(directory.length()+name.length()));
         var relative = new ResourceKey(name);
@@ -81,7 +89,7 @@ final class CpmPackage {
         try (var snapshot = InputSnapshot.read(bounded,key,request.source().resolver())) {
             remaining -= snapshot.bytes().length;
             try {
-                var document = BoundedJson.read(snapshot.bytes(),quota);
+                var document = BoundedJson.readCpm(snapshot.bytes(),quota);
                 if (main) root = document;
                 return document;
             } catch (DecodeLimitException e) {

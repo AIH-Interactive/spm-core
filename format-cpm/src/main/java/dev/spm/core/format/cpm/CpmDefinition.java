@@ -12,6 +12,33 @@ public record CpmDefinition(Series series, List<Part> parts, Set<Integer> leftAr
         public Part { Objects.requireNonNull(name); }
     }
 
+    public record Attachment(String bone,String slot) {
+        public Attachment { Objects.requireNonNull(bone);Objects.requireNonNull(slot); }
+    }
+
+    /** Source order is significant. A slot may have several binding points. */
+    public static List<Attachment> attachments(ModelDocument doc) {
+        var bindings=new ArrayList<Attachment>();
+        var root=doc.metadata();
+        if (doc.sourceFormat().equals("cpm-legacy") && root.get("bones") instanceof JsonArray bones) {
+            for (int i=0;i<bones.values().size();i++) {
+                if (bones.values().get(i) instanceof JsonObject bone && bone.get("attached") instanceof JsonArray slots)
+                    for (var value:slots.values()) if (value instanceof JsonString slot)
+                        bindings.add(new Attachment(doc.skeleton().names().get(i),slot.value()));
+            }
+        } else if (doc.sourceFormat().equals("cpm-remake")) {
+            if (root.get("addons") instanceof JsonObject addons) addons.values().forEach((bone,value)->{
+                if (value instanceof JsonString slot) bindings.add(new Attachment(bone,slot.value()));
+            });
+            if (root.get("skeleton") instanceof JsonObject rig && rig.get("attachments") instanceof JsonObject slots)
+                slots.values().forEach((slot,value)->{
+                    if (value instanceof JsonArray bones) for(var node:bones.values()) if (node instanceof JsonString name)
+                        bindings.add(new Attachment(name.value(),slot));
+                });
+        }
+        return List.copyOf(bindings);
+    }
+
     public CpmDefinition {
         Objects.requireNonNull(series);
         parts = List.copyOf(parts);
