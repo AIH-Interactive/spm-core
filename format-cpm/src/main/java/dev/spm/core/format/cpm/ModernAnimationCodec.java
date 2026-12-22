@@ -167,12 +167,11 @@ final class ModernAnimationCodec {
                         token.check();
                         int cube = unsigned(block);
                         if (componentCount == 12) {
-                            for (String name : CHANNELS) {
+                            for (String name : CHANNELS.subList(0, 12)) {
                                 Channel c = new Channel(); c.name = name; c.cube = cube; current.channels.put(next++, c);
                             }
-                        } else {
-                            Channel c = new Channel(); c.name = "visible"; c.cube = cube; current.channels.put(next++, c);
                         }
+                        Channel v = new Channel(); v.name = "visible"; v.cube = cube; current.channels.put(next++, v);
                     }
                     block.end();
                 }
