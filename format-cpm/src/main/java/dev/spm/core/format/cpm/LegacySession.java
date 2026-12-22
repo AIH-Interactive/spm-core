@@ -3,17 +3,20 @@ package dev.spm.core.format.cpm;
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
 import java.util.*;
+import java.util.function.DoubleSupplier;
 import java.util.function.ToDoubleFunction;
 
 /** Per-instance Legacy expression state. Call once per logical tick, then resample with the same tick. */
 public final class LegacySession implements AutoCloseable {
     private final ModelAsset.Lease lease;
     private final ResourceBudget.Reservation reservation;
+    private final DoubleSupplier suppliedRandom;
     private final Map<String,ScalarExpression.Node> variables = new LinkedHashMap<>();
     private final Map<String,ScalarExpression.Node> updates = new LinkedHashMap<>();
     private final Set<String> flags = new HashSet<>();
     private final Map<String,ScalarExpression.Node> compiled = new HashMap<>();
     private Map<String,Double> current = new LinkedHashMap<>(), previous;
+    private Map<String,Double> variablesNow = Map.of();
     private record Selector(ScalarExpression.Node expression,String directory) {}
     private final Map<Integer,Selector> selectors=new LinkedHashMap<>();
     private Map<Integer,Optional<ResourceKey>> textures=Map.of();
@@ -30,6 +33,16 @@ public final class LegacySession implements AutoCloseable {
     }
 
     public LegacySession(ModelAsset asset,ResourceBudget budget) {
+        this(asset,budget,null);
+    }
+
+    /**
+     * Creates a session whose {@code random()} calls read from the supplied source. A {@code null}
+     * source keeps the deterministic per-tick stream. The source is not called during construction;
+     * one advancing tick calls it in evaluation order, while resampling that tick does not advance it.
+     */
+    public LegacySession(ModelAsset asset,ResourceBudget budget,DoubleSupplier random) {
+        suppliedRandom=random;
         lease=asset.acquire();
         try {
             var doc=lease.document();
@@ -121,9 +134,10 @@ public final class LegacySession implements AutoCloseable {
         var next=new LinkedHashMap<>(current);
         var nextSprings=new HashMap<>(springs);
         var env=new HashMap<String,Double>(inputs);
-        var random=new SplittableRandom(tick);
+        DoubleSupplier draw = suppliedRandom != null ? suppliedRandom
+                : ((DoubleSupplier) new SplittableRandom(tick)::nextDouble);
         ToDoubleFunction<String> get=name->{
-            if (name.equals("$random")) return random.nextDouble();
+            if (name.equals("$random")) return draw.getAsDouble();
             Double value=env.get(name);
             // An unregistered namespaced item must not match an empty inventory slot.
             if (value==null && name.startsWith("item.") && name.indexOf(':')>=0)
@@ -140,7 +154,8 @@ public final class LegacySession implements AutoCloseable {
             env.put("tvp."+k,v);
             env.put("tv."+k,v);
         });
-        if (advance) variables.forEach((key,node)->{ token.check(); double value=node.eval(get); env.put(key,value); env.put("var."+key,value); });
+        Map<String,Double> variableValues = advance ? new LinkedHashMap<>() : variablesNow;
+        if (advance) variables.forEach((key,node)->{ token.check(); double value=node.eval(get); variableValues.put(key,value); env.put(key,value); env.put("var."+key,value); });
         if (advance) updates.forEach((key,node)->{
             token.check();
             double v=normalize(key,node.eval(get));
@@ -154,7 +169,9 @@ public final class LegacySession implements AutoCloseable {
             env.put("tvl."+key,old.get(key));
             env.put("tv."+key,flags.contains(key)?v:old.get(key)+(v-old.get(key))*partial);
         });
-        variables.forEach((key,node)->{ token.check(); double value=node.eval(get); env.put(key,value); env.put("var."+key,value); });
+        // Variables are evaluated once per advancing tick, before tickVars. Resampling reuses that
+        // snapshot, so a random() inside a variable neither advances twice nor changes on re-read.
+        if (!advance) variablesNow.forEach((key,value)->{ env.put(key,value); env.put("var."+key,value); });
         var doc=lease.document();
         var skeleton=doc.skeleton();
         var bones=((JsonArray)doc.metadata().get("bones")).values();
@@ -228,6 +245,7 @@ public final class LegacySession implements AutoCloseable {
         previous=old;
         current=next;
         springs=nextSprings;
+        variablesNow = Map.copyOf(variableValues);
         last=tick;
         started=true;
         return frame;
@@ -243,6 +261,7 @@ public final class LegacySession implements AutoCloseable {
         updates.clear();
         flags.clear();
         previous=current=Map.of();
+        variablesNow=Map.of();
         springs=Map.of();
         lease.close();
         reservation.close();

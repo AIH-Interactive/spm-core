@@ -191,6 +191,63 @@ class LegacyAnimationTest {
         assertEquals(0,budget.used());
     }
 
+    @Test void suppliedRandomIsDrawOncePerAdvancingTickAndReusedOnResample() throws Exception {
+        byte[] bytes="""
+            {"modelId":"rng","variables":{"roll":"random()"},
+             "tickVars":{"count":["float",0,"count+1"],"last":["float",0,"random()"]},
+             "bones":[{"id":"body","position":["roll",0,0],"visible":"last>0.5",
+              "boxes":[{"coordinates":[0,0,0,1,1,1],"textureOffset":[0,0]}]}]}
+            """.getBytes(StandardCharsets.UTF_8);
+        var budget=new ResourceBudget(1<<20);
+        var token=new CancellationToken();
+        var source=new ModelSource("rng",new ResourceKey("model.json"),k->new ByteArrayInputStream(bytes));
+        var draws=new java.util.concurrent.atomic.AtomicInteger();
+        double[] values={0.25d,0.75d,0.5d,0.1d};
+        try(var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,token));
+            var session=new LegacySession(result.models().get(0).asset(),budget,
+                    ()->values[draws.getAndIncrement()%values.length])) {
+            var first=session.sample(0,.25,Map.of(),token);
+            assertEquals(2,draws.get(),"one draw for variable roll, one for tickVar last");
+            assertEquals(0.25d/16,first.translationAt(0,0),1e-6);
+            assertFalse(first.ownHidden()[0]);
+            var again=session.sample(0,.75,Map.of(),token);
+            assertEquals(2,draws.get(),"resampling the same tick must not draw again");
+            assertEquals(0.25d/16,again.translationAt(0,0),1e-6);
+            assertFalse(again.ownHidden()[0]);
+            var second=session.sample(1,.25,Map.of(),token);
+            assertEquals(4,draws.get());
+            assertEquals(0.5d/16,second.translationAt(0,0),1e-6);
+            assertTrue(second.ownHidden()[0]);
+        }
+        assertEquals(0,budget.used());
+    }
+
+    @Test void defaultRandomIsDeterministicPerTickAndStableOnResample() throws Exception {
+        byte[] bytes="""
+            {"modelId":"rng","variables":{"roll":"random()"},
+             "tickVars":{"last":["float",0,"random()"]},
+             "bones":[{"id":"body","position":["roll",0,0],"visible":"last>0.5",
+              "boxes":[{"coordinates":[0,0,0,1,1,1],"textureOffset":[0,0]}]}]}
+            """.getBytes(StandardCharsets.UTF_8);
+        var budget=new ResourceBudget(1<<20);
+        var token=new CancellationToken();
+        var source=new ModelSource("rng",new ResourceKey("model.json"),k->new ByteArrayInputStream(bytes));
+        try(var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,token));
+            var one=new LegacySession(result.models().get(0).asset(),budget);
+            var two=new LegacySession(result.models().get(0).asset(),budget)) {
+            var a=one.sample(0,.25,Map.of(),token);
+            var b=one.sample(0,.75,Map.of(),token);
+            var c=two.sample(0,.25,Map.of(),token);
+            assertEquals(a.translationAt(0,0),b.translationAt(0,0));
+            assertEquals(a.ownHidden()[0],b.ownHidden()[0]);
+            assertEquals(a.translationAt(0,0),c.translationAt(0,0));
+            assertEquals(a.ownHidden()[0],c.ownHidden()[0]);
+        }
+        assertEquals(0,budget.used());
+    }
+
     @Test void anchorAndSpringAreTickScoped() throws Exception {
         byte[] data="""
             {"modelId":"anchor","textureSize":[16,16],"fpRight":["glove"],
