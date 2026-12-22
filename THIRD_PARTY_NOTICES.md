@@ -125,3 +125,26 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## CPM Legacy / Remake upstream sources — reviewed 2026-12-22, reference only
+
+No code or assets from the four repositories below are copied into this
+repository's product modules, packaged JARs or test fixtures. They are
+read only as behaviour or format specifications for independently written
+coders and readers. The file tree and licence texts at the pinned commits
+were checked through the GitHub API on 2026-12-22.
+
+| Repository | Pinned commit | Licence evidence at that commit | Our use |
+|---|---|---|---|
+| [tom5454/CustomPlayerModels](https://github.com/tom5454/CustomPlayerModels/tree/8cdeda452a431adf7936911dafc8efdba41ac2e9) | `8cdeda4` | Root `LICENSE`: MIT, Copyright (c) 2021 tom5454 | `cpm-modern` file format and playback behaviour specification; text reproduced above |
+| [Gamepiaynmo/CustomPlayerModel](https://github.com/Gamepiaynmo/CustomPlayerModel/tree/95f076641bfa2de4b776fcd5848f273f76afbaac) | `95f0766` | No repository-wide licence. `fabric-1.16.5/LICENSE` is CC0 1.0 Universal (dedication, no copyright line). `forge-1.16.5/LICENSE.txt` is the Minecraft Forge/FML LGPL-2.1 template with an MCP data notice; it covers that Forge tree, not `shared/` | `cpm-remake` semantics only. The two per-directory texts do not settle the `shared/` tree's terms; nothing from it is redistributed |
+| [Gamepiaynmo/CustomModel](https://github.com/Gamepiaynmo/CustomModel/tree/9dd4bc3031f4f958fdc3b3895ca4c56afa642bba) | `9dd4bc3` | No `LICENSE`, `COPYING`, `NOTICE` or other licence file in the tree; `README.md` carries no licence grant | `cpm-legacy` format semantics studied independently. No grant found at this commit, so no code, text or assets are copied; written permission from the author is needed before any reuse beyond independent behavioural interoperability |
+| [AndreaFrederica/OhMyYesSteveModel](https://github.com/AndreaFrederica/OhMyYesSteveModel/tree/45a655e7eaf77b365f382b70b8c7f79bdb2f39ce) | `45a655e` | Root `LICENSE` Apache-2.0 (Copyright 2023-2026 YesSteveModel contributors). `LICENSE-ARTWORK.md` covers only `logo/main.png` / `logo/Lib.png` (packaged as `oh-my-ysm.png` / `oh-my-ysm-lib.png`) under a separate limited artwork licence. `formats/cpm/src/main/resources/licenses/custom-player-model/LICENSE.txt` is a Gamepiaynmo MIT text (Copyright (c) 2020 Gamepiaynmo) with a NOTICE about Bedrock source parsing from `c40b0ab`; it does not license the rest of Gamepiaynmo's repositories | `lib/v2` CPM Legacy/Remake classes are used only as an isolated comparison oracle outside product artifacts; no artwork, game bindings or bundled `spm-core` copy is included here |
+
+`provenance/allowed-sources.json` records the same entries. Absence of a
+licence file is recorded as `NOASSERTION`, not as MIT or public domain; a
+parent directory licence is not assumed to extend to third-party code under
+subdirectories. Where a grant is absent, this project's use is restricted
+to independent study of the publicly documented format, with no copying of
+expression text, code or artwork. This notice records the terms found, not
+a legal conclusion.
