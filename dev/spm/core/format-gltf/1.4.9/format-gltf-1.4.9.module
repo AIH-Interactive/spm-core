@@ -1,0 +1,125 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-gltf",
+    "version": "1.4.9",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.9"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-gltf-1.4.9.jar",
+          "url": "format-gltf-1.4.9.jar",
+          "size": 55427,
+          "sha512": "c779748eaf4a69e41e64063c2d641c8adc96bf60ed937bcc56b5d8909616444a07236a857f8e643651e0f6ee95309484586f786068242044bac4c9c080b7d798",
+          "sha256": "ac8ec8e24c2cfeeb07d0ded07f843444ab77762815dc5fcfd983b158afbd0f01",
+          "sha1": "62bf30f7871ad10f6d7c10b73d8a0dd4b79aac0f",
+          "md5": "a8dc920611b1f4c8fe29aa8d41434b65"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.4.9"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.9"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-gltf-1.4.9.jar",
+          "url": "format-gltf-1.4.9.jar",
+          "size": 55427,
+          "sha512": "c779748eaf4a69e41e64063c2d641c8adc96bf60ed937bcc56b5d8909616444a07236a857f8e643651e0f6ee95309484586f786068242044bac4c9c080b7d798",
+          "sha256": "ac8ec8e24c2cfeeb07d0ded07f843444ab77762815dc5fcfd983b158afbd0f01",
+          "sha1": "62bf30f7871ad10f6d7c10b73d8a0dd4b79aac0f",
+          "md5": "a8dc920611b1f4c8fe29aa8d41434b65"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-gltf-1.4.9-sources.jar",
+          "url": "format-gltf-1.4.9-sources.jar",
+          "size": 19007,
+          "sha512": "e5b699f8136a09c3cfc48ff15333b4b5f44ad8be89ea5f7cc7b8dcd02c39e68914e492ec05d7fa37f10ad80291baa411eedc710dc46a6ed4f48535738262855d",
+          "sha256": "65d8a9592eed4f9d133c0aa2f3a2662ac50c1bca4b85d759e34465d134cf55c7",
+          "sha1": "25e2881845dc70110fc402cd7f1d332a2dc54c7d",
+          "md5": "33a33464fbf480963dadebc2674d7024"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-gltf-1.4.9-javadoc.jar",
+          "url": "format-gltf-1.4.9-javadoc.jar",
+          "size": 4150025,
+          "sha512": "5b8d3f426c9e8fe528d94751bbcc06be0c236fd8d7b1eababa00816d5472db53ae7b794732db5742e25bc8486137689b79ef0aeb7887e021234a0406820086b9",
+          "sha256": "c0cd8929e9b2e6f8abbae6cbc8e1425520852a0e39fbce95167d30b7a00db75d",
+          "sha1": "840d59cd7206c81163f53a1a21512a78081ccb00",
+          "md5": "8595bb2e908bcecffe25ea7e41733b26"
+        }
+      ]
+    }
+  ]
+}

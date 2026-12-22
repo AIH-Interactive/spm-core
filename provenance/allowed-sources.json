@@ -3,10 +3,44 @@
   "policy": "Only original YSM and explicitly reviewed non-OpenYSM source components; independent rewrites and attributed third-party dependencies",
   "references": [
     {
+      "repository": "https://github.com/tom5454/CustomPlayerModels",
+      "commit": "8cdeda452a431adf7936911dafc8efdba41ac2e9",
+      "use": "Project fields, model container framing, cube layout and skin channel mask semantics, independent readers",
+      "topLevelLicense": "MIT",
+      "copyright": "Copyright (c) 2021 tom5454",
+      "licenseFile": "LICENSE",
+      "scope": "CustomPlayerModels/src/shared: editor/project, io, parts, model, definition and free_space_template channel positions only. No artwork, game bindings or upstream implementations bundled."
+    },
+    {
+      "repository": "https://github.com/Gamepiaynmo/CustomPlayerModel",
+      "commit": "95f076641bfa2de4b776fcd5848f273f76afbaac",
+      "use": "CPM Remake 1.16.5 semantic comparison and independent format reimplementation for cpm-remake",
+      "topLevelLicense": "NOASSERTION (per-directory: fabric-1.16.5/CC0-1.0; forge-1.16.5 Forge LGPL-2.1 template)",
+      "licenseFiles": ["fabric-1.16.5/LICENSE", "forge-1.16.5/LICENSE.txt", "forge-1.16.5/CREDITS.txt"],
+      "scope": "Only the shared/ tree and fabric-1.16.5/ are used as a behavior specification for cpm-remake. fabric-1.16.5/LICENSE is CC0 1.0 Universal (no copyright line). forge-1.16.5/LICENSE.txt is the Forge/FML LGPL-2.1 template with MCP data notice and is not evidence for shared/. No direct code or assets bundled."
+    },
+    {
+      "repository": "https://github.com/Gamepiaynmo/CustomModel",
+      "commit": "9dd4bc3031f4f958fdc3b3895ca4c56afa642bba",
+      "use": "CPM Legacy 1.12.2 behavior specification only for independent cpm-legacy reimplementation",
+      "topLevelLicense": "NOASSERTION",
+      "licenseFiles": [],
+      "scope": "Tree inspection at this commit found no LICENSE, COPYING or NOTICE file and README.md contains no license grant. Treated as an unreviewed reference specification only; no code, text or assets copied. Legacy compatibility claims stay scoped to independently obtained behavior evidence and do not constitute a license conclusion. Separate written permission from the author precedes any reuse of code or non-trivial expression text."
+    },
+    {
       "repository": "https://github.com/YesSteveModel/YesSteveModel",
       "commit": "c0fff0bc99c58ff623e2f2acc2545521bdd8909c",
       "use": "model, material, animation and runtime behavior specification",
       "topLevelLicense": "Apache-2.0"
+    },
+    {
+      "repository": "https://github.com/AndreaFrederica/OhMyYesSteveModel",
+      "commit": "45a655e7eaf77b365f382b70b8c7f79bdb2f39ce",
+      "use": "lib/v2 CPM Legacy and Remake semantic comparison only; isolated reference classes run outside packaged artifacts, no source or assets embedded",
+      "topLevelLicense": "Apache-2.0",
+      "copyright": "Copyright 2023-2026 YesSteveModel contributors (per LICENSE appendix)",
+      "licenseFiles": ["LICENSE", "NOTICE.md", "LICENSE-ARTWORK.md"],
+      "thirdPartyExceptions": "Apache-2.0 covers project code only. logo/main.png and logo/Lib.png (oh-my-ysm.png, oh-my-ysm-lib.png) are under a separate limited artwork license, not Apache-2.0. licenses/custom-player-model/LICENSE.txt/ NOTICE.txt credit Gamepiaynmo under MIT for Bedrock source parsing; those notices do not relicence the rest of OhMYS or Gamepiaynmo's trees. The CPM Legacy/Remake comparison harness must exclude OhMYS artwork, game bindings and the bundled spm-core baseline; only neutral format semantics are compared."
     },
     {
       "repository": "https://github.com/AndreaFrederica/OhMyYesSteveModel",
