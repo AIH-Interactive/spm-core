@@ -175,12 +175,15 @@ public final class ModernSession implements AutoCloseable {
         for (var trigger : registry.triggers()) {
             if (trigger.kind().equals("staged")) continue; // driven by their staged group below
             if (stagedMainByIndex.containsKey(trigger.id())) continue; // handled as a staged group
+            String type = trigger.animationType() == null ? "" : trigger.animationType();
+            // SETUP and FINISH animations only run inside a staged group keyed by registry.staged().
+            // A legacy gestureHeader can carry these animation types without a staged entry; it must
+            // not be mistaken for a regular looping trigger.
+            if (type.equals("SETUP") || type.equals("FINISH")) continue;
             if (!canPlay(trigger, in, poses)) continue;
-                double animationTime = millis;
-                if (trigger.kind().equals("named") && "VALUE_LAYER".equals(trigger.animationType())) {
-                int value = layerValue(in, trigger.parameter());
-                if (value < 0) value = 0;
-                animationTime = (value & 255) / 256.0 * 1000.0;
+            double animationTime = millis;
+            if ("VALUE_LAYER".equals(type)) {
+                animationTime = valueLayerTime(trigger, in);
             }
             addAnimations(playing, trigger, animationTime);
         }
@@ -301,21 +304,23 @@ public final class ModernSession implements AutoCloseable {
     private boolean canPlay(Trigger trigger, Map<String,Double> in, Set<String> poses) {
         if (trigger.kind().equals("builtin"))
             return trigger.pose() != null && poses.contains(trigger.pose());
-        if (trigger.kind().equals("named") || trigger.kind().equals("gestureHeader")) {
-            String type = trigger.kind().equals("gestureHeader") ? "GESTURE"
-                    : (trigger.animationType() == null ? "" : trigger.animationType());
+        if (trigger.kind().equals("named") || trigger.kind().equals("gestureHeader")
+                || trigger.kind().equals("custom")) {
+            String type = trigger.animationType() == null ? "" : trigger.animationType();
             switch (type) {
                 case "GESTURE":
                     return in.containsKey("gesture") && (int) Math.round(number(in, "gesture")) == trigger.value();
                 case "LAYER": {
                     int v = layerValue(in, trigger.parameter());
+                    if (v < 0) v = registry.parameterDefault(trigger.parameter());
                     return v >= 0 && (trigger.bitMask() ? (v & trigger.value()) == trigger.value()
                             : v == trigger.value());
                 }
                 case "VALUE_LAYER":
                     return true;
                 case "CUSTOM_POSE":
-                    return poses.contains("CUSTOM:" + trigger.value());
+                    return poses.contains("CUSTOM:" + trigger.value())
+                            || (trigger.pose() != null && poses.contains(trigger.pose()));
                 default:
                     return false;
             }
@@ -326,6 +331,29 @@ public final class ModernSession implements AutoCloseable {
             return trigger.bitMask() ? (v & trigger.value()) == trigger.value() : v == trigger.value();
         }
         return false;
+    }
+
+    /**
+     * Upstream ValueTrigger.getTime: current parameter byte (or default), optionally lerped from
+     * prevLayer.<n> during the 50 ms receive window, mapped linearly to 0..1000 ms.
+     */
+    private double valueLayerTime(Trigger trigger, Map<String,Double> in) {
+        int parameter = trigger.parameter();
+        int current = layerValue(in, parameter);
+        int previous = layerByte(in, "prevLayer." + parameter);
+        Double elapsed = in.get("layerTimeMillis");
+        double timeSinceReceive = elapsed != null && Double.isFinite(elapsed) && elapsed >= 0
+                ? elapsed : Double.POSITIVE_INFINITY;
+        return ModernAnimation.valueLayerTime(current, registry.parameterDefault(parameter), previous,
+                timeSinceReceive, trigger.parameterInterpolate());
+    }
+
+    private static int layerByte(Map<String,Double> in, String key) {
+        Double raw = in.get(key);
+        if (raw == null || !Double.isFinite(raw)) return -1;
+        double rounded = Math.rint(raw);
+        if (rounded < 0 || rounded > 255) return -1;
+        return (int) rounded;
     }
 
     private void applyAnimation(Animation animation, double step, float[] rotations, float[] translations,
@@ -351,30 +379,49 @@ public final class ModernSession implements AutoCloseable {
             }
             // A float triad only produces a driver when at least one of its three channels has frames.
             if (hasCurve(px, py, pz)) {
-                double x = value(px, step, 0), y = value(py, step, 0), z = value(pz, step, 0);
+                int base = boneIndex * 3;
+                // Missing axes reuse the cube's current value for non-additive animations (upstream
+                // Float3Driver fallback). Core translations store (-pixelX,+pixelY,+pixelZ)/16.
+                double x = value(px, step, additive ? 0 : -translations[base] * 16.0);
+                double y = value(py, step, additive ? 0 : translations[base + 1] * 16.0);
+                double z = value(pz, step, additive ? 0 : translations[base + 2] * 16.0);
                 for (int axis = 0; axis < 3; axis++) {
                     double delta = (axis == 0 ? -x : axis == 1 ? y : z) / 16.0;
-                    int k = boneIndex * 3 + axis;
+                    int k = base + axis;
                     translations[k] = (float) (additive ? translations[k] + delta : delta);
                 }
             }
             if (hasCurve(rx, ry, rz)) {
-                double x = value(rx, step, 0), y = value(ry, step, 0), z = value(rz, step, 0);
+                int base = boneIndex * 3;
+                // Core rotations are final local Euler radians in the same orientation as the
+                // animation frames (upstream ModelComponent.setRotation takes them directly).
+                // Missing axes keep the current value when non-additive.
+                double x = value(rx, step, additive ? 0 : rotations[base]);
+                double y = value(ry, step, additive ? 0 : rotations[base + 1]);
+                double z = value(rz, step, additive ? 0 : rotations[base + 2]);
                 double[] delta = { x, y, z };
                 for (int axis = 0; axis < 3; axis++) {
-                    int k = boneIndex * 3 + axis;
+                    int k = base + axis;
                     rotations[k] = (float) (additive ? rotations[k] + delta[axis] : delta[axis]);
                 }
             }
             if (hasCurve(cr, cg, cb) && canRecolor[boneIndex]) {
-                int r = clamp255(value(cr, step, 0)), g = clamp255(value(cg, step, 0)), b = clamp255(value(cb, step, 0));
+                // Upstream CubeColorDriver writes the whole RGB triple. A missing component falls
+                // back to the cube's current colour; Core's bind pose carries white for textured
+                // cubes and no authored RGB for untextured ones, so missing components use 0 here.
+                int r = clamp255(value(cr, step, 0));
+                int g = clamp255(value(cg, step, 0));
+                int b = clamp255(value(cb, step, 0));
                 colors[boneIndex] = 0xff000000 | (b << 16) | (g << 8) | r;
             }
             if (hasCurve(sx, sy, sz)) {
-                double[] v = { value(sx, step, 0), value(sy, step, 0), value(sz, step, 0) };
+                int base = boneIndex * 3;
+                double[] v = { value(sx, step, additive ? 0 : scales[base]),
+                        value(sy, step, additive ? 0 : scales[base + 1]),
+                        value(sz, step, additive ? 0 : scales[base + 2]) };
                 for (int axis = 0; axis < 3; axis++) {
                     if (v[axis] == 0) continue; // upstream RenderedCube.setRenderScale ignores zero components
-                    int k = boneIndex * 3 + axis;
+                    int k = base + axis;
                     scales[k] = (float) (additive ? scales[k] * v[axis] : v[axis]);
                 }
             }
