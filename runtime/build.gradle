@@ -4,4 +4,5 @@ dependencies {
     api project(':scene')
     implementation project(':render-cpu')
     implementation project(':script-js')
+    implementation project(':format-cpm')
 }
