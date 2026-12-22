@@ -3,6 +3,7 @@ package dev.spm.core.format.cpm;
 import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
 import dev.spm.core.format.common.BoundedJson;
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.*;
 
@@ -70,6 +71,9 @@ final class ModernAnimationCodec {
         String profile = "";
         var gestureButtons = new ArrayList<JsonValue>();
         var parameters = new ArrayList<JsonValue>();
+        // ParameterDetails.DEFAULT: two zero sync bytes and no local bytes, zero-padded to 256.
+        int[] parameterDefaults = new int[ModernAnimation.PARAMETER_TABLE_SIZE];
+        int[] localParameterDefaults = new int[ModernAnimation.PARAMETER_TABLE_SIZE];
         int guard = 0;
         while (in.remaining() > 0) {
             token.check();
@@ -179,15 +183,61 @@ final class ModernAnimationCodec {
                     blank = block.u8(); reset = block.u8(); profile = block.text(); block.end();
                 }
                 case INIT_STAGED_ANIM -> { staged.add(unsigned(block)); block.end(); }
+                case PARAMETERS -> {
+                    // ParameterDetails.parse: readByteArray(256) twice. IOHelper's byte arrays are
+                    // VarInt-length-prefixed; 256 is the maximum, not a fixed read size.
+                    int opaqueBytes = block.remaining();
+                    parameterDefaults = parameterDefaults(block, "sync");
+                    if (block.remaining() == 0)
+                        throw new IOException("Modern PARAMETERS: truncated block, missing local defaults");
+                    localParameterDefaults = parameterDefaults(block, "local");
+                    if (block.remaining() != 0)
+                        throw new IOException("Modern PARAMETERS: " + block.remaining()
+                                + " trailing bytes after local defaults");
+                    parameters.add(new JsonNumber(opaqueBytes));
+                    quota.charge(4L * 2 * ModernAnimation.PARAMETER_TABLE_SIZE);
+                }
                 default -> {
-                    // Menu/button blobs and parameter tables are retained as opaque counts for the host UI layer.
+                    // Menu/button blobs are retained as opaque counts for the host UI layer.
                     if (tag == GESTURE_BUTTON) gestureButtons.add(new JsonNumber(block.remaining()));
-                    else if (tag == PARAMETERS) parameters.add(new JsonNumber(block.remaining()));
                     // Unknown tags are skipped safely because each object block is length-delimited.
                 }
             }
         }
-        return toJson(animations, triggers, staged, blank, reset, profile, gestureButtons, parameters);
+        return toJson(animations, triggers, staged, blank, reset, profile, gestureButtons, parameters,
+                parameterDefaults, localParameterDefaults);
+    }
+
+    /**
+     * Reads one unsigned-byte default table: an IOHelper byte array (VarInt length, then that
+     * many raw bytes), bounded to 256 entries as in ParameterDetails.readByteArray(256).
+     * Shorter arrays are zero-padded. Length overflow and truncation are explicit IOExceptions.
+     */
+    private static int[] parameterDefaults(ModernBlocks block, String which) throws IOException {
+        String label = "Modern PARAMETERS " + which + " defaults";
+        int length;
+        try {
+            length = unsigned(block);
+        } catch (IOException malformed) {
+            throw new IOException(label + ": invalid or truncated length prefix", malformed);
+        }
+        if (length > ModernAnimation.PARAMETER_TABLE_SIZE) {
+            throw new IOException(label + ": array length " + length
+                    + " exceeds maximum " + ModernAnimation.PARAMETER_TABLE_SIZE);
+        }
+        if (length > block.remaining()) {
+            throw new IOException(label + ": truncated array, declared " + length
+                    + " bytes but only " + block.remaining() + " remain");
+        }
+        int[] table = new int[ModernAnimation.PARAMETER_TABLE_SIZE];
+        for (int i = 0; i < length; i++) {
+            try {
+                table[i] = block.u8();
+            } catch (EOFException truncated) {
+                throw new IOException(label + ": truncated array at byte " + i + " of " + length, truncated);
+            }
+        }
+        return table;
     }
 
     private static Channel newChannel(int id) {
@@ -220,7 +270,8 @@ final class ModernAnimationCodec {
     }
 
     private JsonObject toJson(List<Animation> animations, List<Trigger> triggers, List<Integer> staged,
-                              int blank, int reset, String profile, List<JsonValue> buttons, List<JsonValue> parameters) {
+                              int blank, int reset, String profile, List<JsonValue> buttons, List<JsonValue> parameters,
+                              int[] parameterDefaults, int[] localParameterDefaults) {
         var anims = new ArrayList<JsonValue>();
         for (Animation a : animations) {
             var channels = new ArrayList<JsonValue>();
@@ -266,7 +317,16 @@ final class ModernAnimationCodec {
         fields.put("blank", new JsonNumber(blank)); fields.put("reset", new JsonNumber(reset));
         fields.put("profile", new JsonString(profile == null ? "" : profile));
         fields.put("gestureButtons", new JsonArray(buttons)); fields.put("parameters", new JsonArray(parameters));
+        fields.put("parameterDefaults", new JsonArray(parameterDefaults(parameterDefaults)));
+        fields.put("localParameterDefaults", new JsonArray(parameterDefaults(localParameterDefaults)));
         return new JsonObject(fields);
+    }
+
+    private static List<JsonValue> parameterDefaults(int[] table) {
+        var values = new ArrayList<JsonValue>(ModernAnimation.PARAMETER_TABLE_SIZE);
+        for (int i = 0; i < ModernAnimation.PARAMETER_TABLE_SIZE; i++)
+            values.add(new JsonNumber(i < table.length ? table[i] & 255 : 0));
+        return values;
     }
 
 }

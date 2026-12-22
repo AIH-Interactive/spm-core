@@ -11,6 +11,11 @@ import java.util.*;
 public final class ModernAnimation {
     private ModernAnimation() {}
 
+    /** Number of synchronised/local parameters exposed by upstream {@code ParameterDetails}: one unsigned byte each. */
+    public static final int PARAMETER_TABLE_SIZE = 256;
+    /** Upstream {@code VanillaPose.DYNAMIC_DURATION_MUL}: a full parameter byte spans 1000 ms. */
+    public static final int DYNAMIC_DURATION_MUL = 1000;
+
     public record Curve(String interpolation, float[] frames, boolean[] flags, boolean rotation) {
         public Curve {
             frames = frames == null ? null : frames.clone();
@@ -38,13 +43,73 @@ public final class ModernAnimation {
     public record Trigger(int id, String kind, String pose, String animationType, String stage, int stageId,
                           boolean looping, boolean layerControl, boolean bitMask, boolean parameterInterpolate,
                           boolean mustFinish, int parameter, int value, int gid) {}
+    /**
+     * Immutable animation registry. The two parameter tables are unsigned byte values (0..255);
+     * tables shorter than 256 in the wire format (upstream default: two sync zeros, no local
+     * defaults) are zero-padded to the fixed 256-entry snapshot.
+     */
     public record Registry(List<Animation> animations, List<Trigger> triggers, int[] staged,
-                           int blank, int reset, String profile) {
+                           int blank, int reset, String profile,
+                           int[] parameterDefaults, int[] localParameterDefaults) {
         public Registry {
             animations = List.copyOf(animations); triggers = List.copyOf(triggers);
             staged = staged.clone();
+            parameterDefaults = normalizeDefaults(parameterDefaults, "parameterDefaults");
+            localParameterDefaults = normalizeDefaults(localParameterDefaults, "localParameterDefaults");
+        }
+        /** Source-compatible constructor for callers with no parameter tables (zero defaults). */
+        public Registry(List<Animation> animations, List<Trigger> triggers, int[] staged,
+                        int blank, int reset, String profile) {
+            this(animations, triggers, staged, blank, reset, profile, null, null);
         }
         @Override public int[] staged() { return staged.clone(); }
+        @Override public int[] parameterDefaults() { return parameterDefaults.clone(); }
+        @Override public int[] localParameterDefaults() { return localParameterDefaults.clone(); }
+
+        /** Upstream {@code ParameterDetails.getDefaultParam}: unsigned byte, or 0 outside the table. */
+        public int parameterDefault(int parameter) {
+            return parameter >= 0 && parameter < parameterDefaults.length ? parameterDefaults[parameter] : 0;
+        }
+        public int localParameterDefault(int parameter) {
+            return parameter >= 0 && parameter < localParameterDefaults.length ? localParameterDefaults[parameter] : 0;
+        }
+
+        @Override public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof Registry r)) return false;
+            return blank == r.blank && reset == r.reset && animations.equals(r.animations)
+                    && triggers.equals(r.triggers) && Arrays.equals(staged, r.staged)
+                    && Objects.equals(profile, r.profile)
+                    && Arrays.equals(parameterDefaults, r.parameterDefaults)
+                    && Arrays.equals(localParameterDefaults, r.localParameterDefaults);
+        }
+        @Override public int hashCode() {
+            int result = Objects.hash(animations, triggers, blank, reset, profile);
+            result = 31 * result + Arrays.hashCode(staged);
+            result = 31 * result + Arrays.hashCode(parameterDefaults);
+            result = 31 * result + Arrays.hashCode(localParameterDefaults);
+            return result;
+        }
+        @Override public String toString() {
+            return "Registry[animations=" + animations + ", triggers=" + triggers
+                    + ", staged=" + Arrays.toString(staged) + ", blank=" + blank + ", reset=" + reset
+                    + ", profile=" + profile + ", parameterDefaults=" + Arrays.toString(parameterDefaults)
+                    + ", localParameterDefaults=" + Arrays.toString(localParameterDefaults) + "]";
+        }
+        private static int[] normalizeDefaults(int[] table, String name) {
+            int[] normalized = new int[PARAMETER_TABLE_SIZE];
+            if (table == null) return normalized;
+            if (table.length > PARAMETER_TABLE_SIZE)
+                throw new IllegalArgumentException(name + " length " + table.length
+                        + " exceeds " + PARAMETER_TABLE_SIZE);
+            for (int i = 0; i < table.length; i++) {
+                int value = table[i];
+                if (value < 0 || value > 255)
+                    throw new IllegalArgumentException(name + "[" + i + "] is not an unsigned byte: " + value);
+                normalized[i] = value;
+            }
+            return normalized;
+        }
     }
 
     public static Registry parse(JsonObject root) {
@@ -94,7 +159,57 @@ public final class ModernAnimation {
         int[] staged = new int[list(root, "staged").size()];
         for (int i = 0; i < staged.length; i++) staged[i] = (int) ((JsonNumber) list(root, "staged").get(i)).value();
         String profile = root.get("profile") instanceof JsonString s ? s.value() : "";
-        return new Registry(animations, triggers, staged, number(root, "blank"), number(root, "reset"), profile);
+        return new Registry(animations, triggers, staged, number(root, "blank"), number(root, "reset"), profile,
+                parameterTable(root, "parameterDefaults"), parameterTable(root, "localParameterDefaults"));
+    }
+
+    /** Missing or non-array tables are the safe all-zero default; short arrays are zero-padded. */
+    private static int[] parameterTable(JsonObject root, String key) {
+        int[] table = new int[PARAMETER_TABLE_SIZE];
+        if (!(root.get(key) instanceof JsonArray array)) return table;
+        List<JsonValue> values = array.values();
+        if (values.size() > PARAMETER_TABLE_SIZE)
+            throw new IllegalArgumentException("Modern " + key + " length " + values.size()
+                    + " exceeds " + PARAMETER_TABLE_SIZE);
+        for (int i = 0; i < values.size(); i++) {
+            if (!(values.get(i) instanceof JsonNumber n))
+                throw new IllegalArgumentException("Modern " + key + "[" + i + "] is not numeric");
+            double value = n.value();
+            if (!Double.isFinite(value) || value != Math.rint(value) || value < 0 || value > 255)
+                throw new IllegalArgumentException("Modern " + key + "[" + i + "] is not an unsigned byte: " + value);
+            table[i] = (int) value;
+        }
+        return table;
+    }
+
+    /**
+     * Upstream {@code AnimationTrigger.ValueTrigger.getTime} for one parameter.
+     *
+     * <p>{@code currentByte} is the unsigned byte currently held by the gesture data, or a value
+     * outside 0..255 (conventionally -1) when no current value is available; the configured
+     * default is then used instead. {@code prevByteOrNeg1} is the previous unsigned byte, or -1
+     * when there is no usable previous buffer (absent, different length, or parameter out of
+     * range). Interpolation only applies when requested, a previous value is valid, and
+     * {@code timeMillisSinceLastReceive <= 50} (the inclusive upstream receive window); the
+     * factor is that elapsed time divided by 50. The interpolation is the float lerp
+     * {@code prev + t * (current - prev)} of {@code prev/256f} and {@code current/256f}; the
+     * result is {@code (long) (value * 1000)} with float arithmetic and truncation, like upstream.
+     */
+    public static long valueLayerTime(int currentByte, int defaultValue, int prevByteOrNeg1,
+                                      double timeMillisSinceLastReceive, boolean interpolate) {
+        float value;
+        if (currentByte >= 0 && currentByte <= 255) {
+            value = currentByte / 256f;
+            if (interpolate && prevByteOrNeg1 >= 0 && prevByteOrNeg1 <= 255
+                    && timeMillisSinceLastReceive <= 50.0) {
+                float previous = prevByteOrNeg1 / 256f;
+                float delta = (float) timeMillisSinceLastReceive / 50f;
+                value = previous + delta * (value - previous);
+            }
+        } else {
+            value = (defaultValue & 255) / 256f;
+        }
+        return (long) (value * DYNAMIC_DURATION_MUL);
     }
 
     private static List<JsonValue> list(JsonObject obj, String key) {
