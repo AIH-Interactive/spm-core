@@ -4,6 +4,7 @@ import dev.spm.core.api.*;
 import dev.spm.core.api.ModelDocument.*;
 import dev.spm.core.format.cpm.ModernAnimation;
 import dev.spm.core.format.cpm.ModernAnimation.*;
+import dev.spm.core.format.cpm.ModernEffectPlan;
 import java.util.*;
 
 /**
@@ -12,6 +13,7 @@ import java.util.*;
  * keeps the previous complete frame. One instance owns its own timing and state.
  */
 public final class ModernSession implements AutoCloseable {
+    /** The committed bone pose. Model-level render effects are exposed by {@link #effects()}. */
     public record Frame(BonePose pose) {}
 
     private final ModelAsset.Lease lease;
@@ -19,6 +21,7 @@ public final class ModernSession implements AutoCloseable {
     private final Registry registry;
     private final Skeleton rig;
     private final BonePose authored;
+    private final ModernEffectOutput effectOutput;
     private final Map<String,Integer> boneNames = new HashMap<>();
     private final Map<Integer,Integer> cubeBones = new HashMap<>();
     private final boolean[] canRecolor;
@@ -29,6 +32,7 @@ public final class ModernSession implements AutoCloseable {
     /** Live staged groups keyed by the staged index. */
     private final Map<Integer,Group> groups = new HashMap<>();
     private Frame frame;
+    private ModernEffectOutput currentEffects;
     private long lastTick = Long.MIN_VALUE;
     private boolean closed;
 
@@ -58,13 +62,27 @@ public final class ModernSession implements AutoCloseable {
             canRecolor = new boolean[rig.boneCount()];
             readCopyRules(doc);
             authored = applyRenderEffects(doc);
+            effectOutput = readEffectOutput(doc);
             int[] staged = registry.staged();
             for (int i = 0; i < staged.length; i++) stagedMainByIndex.put(staged[i], i);
             long charge = 4096L + rig.boneCount() * 512L + registry.animations().size() * 256L;
             credits = budget.reserve(charge);
-            try { frame = new Frame(authored); }
+            try { frame = new Frame(authored); currentEffects = effectOutput; }
             catch (RuntimeException | Error e) { credits.close(); throw e; }
         } catch (RuntimeException | Error e) { lease.close(); throw e; }
+    }
+
+    /**
+     * Strict plan parse with a safe fallback: a missing renderEffects holder is an empty plan;
+     * a malformed holder/declaration yields the empty output instead of rejecting a model whose
+     * older authored-pose effects (GLOW/HIDE/COLOR) and COPY_TRANSFORM rules are still usable.
+     */
+    private static ModernEffectOutput readEffectOutput(ModelDocument doc) {
+        try {
+            return new ModernEffectOutput(ModernEffectPlan.parse(doc));
+        } catch (IllegalArgumentException malformed) {
+            return ModernEffectOutput.empty();
+        }
     }
 
     /** Reads COPY_TRANSFORM effects: bit masks follow upstream CopyTransform (bit 14 selects multiply). */
@@ -154,6 +172,25 @@ public final class ModernSession implements AutoCloseable {
     public int boneCount() { return rig.boneCount(); }
     public String profile() { return registry.profile(); }
 
+    /**
+     * Model-level render-effect output committed with the current frame. The returned snapshot
+     * is immutable and available from construction (and for a static model before any sample);
+     * every successful sample republishes it together with the pose, while a rejected sample or
+     * cancelled token leaves the previously committed snapshot untouched. Values are static
+     * because Modern animations only address per-cube channels.
+     *
+     * @throws IllegalStateException after {@link #close()}
+     */
+    public synchronized ModernEffectOutput effects() {
+        if (closed) throw new IllegalStateException("Session closed");
+        return currentEffects;
+    }
+
+    /** The complete immutable plan behind {@link #effects()}; see that method for commit rules. */
+    public synchronized ModernEffectPlan effectPlan() {
+        return effects().plan();
+    }
+
     /** Keeps a cube eligible for recolouring; upstream ignores colour channels without this mark. */
     public synchronized void allowRecolor(int cubeId, boolean allowed) {
         Integer bone = cubeBones.get(cubeId);
@@ -204,6 +241,7 @@ public final class ModernSession implements AutoCloseable {
         if (!copyRules.isEmpty()) applyCopyRules(rotations, translations, scales, hidden, colors);
         var pose = new BonePose(rotations, translations, scales, hidden, children, glow, colors);
         frame = new Frame(pose);
+        currentEffects = effectOutput;
         lastTick = tick;
         return frame;
     }
@@ -482,6 +520,7 @@ public final class ModernSession implements AutoCloseable {
         if (closed) return;
         closed = true;
         frame = null;
+        currentEffects = null;
         groups.clear();
         credits.close();
         lease.close();
