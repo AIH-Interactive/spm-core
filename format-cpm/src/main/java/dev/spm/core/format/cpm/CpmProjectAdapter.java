@@ -39,7 +39,7 @@ public final class CpmProjectAdapter extends StaticCpmAdapter {
         if (number(root.get("version"))!=1)
             throw CpmPackage.failure(source.entry(),ImportErrorCode.UNSUPPORTED_FEATURE,"Unknown CPM project version",null);
         var boxes = new StaticBoxes(quota);
-        int[] counter = {0};
+        int[] counter = {0}, cubes = {0};
         for (var value : list(root,"elements")) {
             var element = object(value);
             if (!(element.get("id") instanceof JsonString id) || id.value().isBlank())
@@ -47,27 +47,32 @@ public final class CpmProjectAdapter extends StaticCpmAdapter {
             String name = counter[0]++ + "/" + id.value();
             double[] pos = xyz(element,"pos",0);
             boxes.bone(name,null,pivot(pos),angles(element),!flag(element,"show",true),List.of());
-            children(element,name,pos,boxes,counter,quota);
+            children(element,name,pos,boxes,counter,cubes,quota);
         }
         var geometry = new CpmGeometry(quota);
         JsonObject size = root.containsKey("skinSize") ? object(root.get("skinSize")) : null;
         double width = size==null ? 64 : number(size.get("x"));
         double height = size==null ? 64 : number(size.get("y"));
         boxes.append(geometry,width,height,files.containsKey("skin.png") ? new ResourceKey("skin.png") : null);
+        JsonObject animationRegistry = ModernProjectAnimations.decode(files, root, quota);
+        JsonObject metadata = animationRegistry == null ? root : root.with("animations", animationRegistry);
         tx.resources(key -> {
             if (!key.path().equals("skin.png") || !files.containsKey("skin.png"))
                 throw new FileNotFoundException(key.path());
             return new ByteArrayInputStream(files.get("skin.png"));
         });
-        return geometry.finish(source.identity(),formatId(),root);
+        return geometry.finish(source.identity(),formatId(),metadata);
     }
 
     private static void children(JsonObject node, String parent, double[] base, StaticBoxes boxes,
-                                 int[] counter, BoundedJson.Quota quota) throws IOException {
+                                 int[] counter, int[] cubes, BoundedJson.Quota quota) throws IOException {
         for (var raw : list(node,"children")) {
             quota.cancellation.check();
             var child = object(raw);
-            String id = "cube/" + counter[0]++;
+            // Root ordinals keep their historical global numbering; cube ids are their own
+            // zero-based sequence, matching ModernSession's cube/<index> -> 10+index lookup.
+            String id = "cube/" + cubes[0]++;
+            counter[0]++;
             double[] pos = xyz(child,"pos",0), offset = xyz(child,"offset",0), size = xyz(child,"size",1);
             for (int i=0;i<3;i++) pos[i]+=base[i];
             var origin = vector(-pos[0]-offset[0]-size[0],pos[1]+offset[1],pos[2]+offset[2]);
@@ -76,7 +81,7 @@ public final class CpmProjectAdapter extends StaticCpmAdapter {
             double inflate = child.containsKey("mcScale") ? number(child.get("mcScale")) : 0;
             var cube = boxes.box(origin,size,vector(u,v),inflate,flag(child,"mirror",false));
             boxes.bone(id,parent,pivot(pos),angles(child),false,List.of(cube));
-            children(child,id,pos,boxes,counter,quota);
+            children(child,id,pos,boxes,counter,cubes,quota);
         }
     }
 

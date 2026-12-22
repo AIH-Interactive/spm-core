@@ -105,7 +105,9 @@ public final class CpmArchiveAdapter extends StaticCpmAdapter {
                 name = new ResourceKey(name).path();
                 quota.charge(256L+4L*name.length());
                 if (!names.add(name.toLowerCase(Locale.ROOT))) throw new IOException("Duplicate project entry");
-                boolean keep = !entry.isDirectory() && (!project || name.equals("config.json") || name.equals("skin.png"));
+                boolean keep = !entry.isDirectory() && (!project || name.equals("config.json") || name.equals("skin.png")
+                        || name.equals("anim_enc.json")
+                        || name.startsWith("animations/") && name.toLowerCase(Locale.ROOT).endsWith(".json"));
                 var output = keep ? new ByteArrayOutputStream() : null;
                 for (int n; (n=zip.read(buf))!=-1;) {
                     quota.charge((keep ? 4L : 1L)*n);
