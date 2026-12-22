@@ -108,11 +108,12 @@ final class ModernLegacyAnimationTest {
         // Priority is a signed byte: 0xFD -> -3. Interpolation LINEAR_LOOP (ordinal 2).
         write(out, EXTRA, new byte[]{10, (byte) 0xFD});
         write(out, INTERPOLATION, new byte[]{10, 2});
-        // ANIMATION_DATA_ENC sets gid but is not the layer-control ENCODING tag.
+        // ANIMATION_DATA_ENC sets gid but is not the layer-control ENCODING tag. POSE/vanilla
+        // records are not compiled as ValueTrigger, so tag 21 editor flags are neutral defaults.
         write(out, DATA_ENC, new byte[]{10, 42});
         write(out, MUST_FINISH, new byte[]{10});
 
-        // Legacy-only editor flags are absent from the neutral schema, but must be consumed whole.
+        // Legacy-only editor flags are absent from ANIMATION_NEW trigger records, consumed whole.
         write(out, LAYER_DEFAULT, new byte[]{10, (byte) 0x80});
         write(out, ORDER, new byte[]{10, (byte) 0xFE});
         write(out, IS_PROPERTY, new byte[]{10});
@@ -181,7 +182,8 @@ final class ModernLegacyAnimationTest {
             var animations = (JsonObject) doc.metadata().get("animations");
             assertNotNull(animations, "legacy ANIMATION_DATA should populate metadata.animations");
             assertEquals(List.of("animations", "triggers", "staged", "blank", "reset", "profile",
-                    "gestureButtons", "parameters"), new ArrayList<>(animations.keySet()));
+                    "gestureButtons", "parameters", "parameterDefaults", "localParameterDefaults"),
+                    new ArrayList<>(animations.keySet()));
             assertEquals(7, number(animations, "blank"));
             assertEquals(9, number(animations, "reset"));
             assertEquals("profile-a", string(animations, "profile"));
@@ -258,7 +260,7 @@ final class ModernLegacyAnimationTest {
             assertTrue(bool(trigger, "looping"), "POSE headers loop by default");
             assertFalse(bool(trigger, "layerControl"));
             assertFalse(bool(trigger, "bitMask"));
-            assertFalse(bool(trigger, "parameterInterpolate"));
+            assertFalse(bool(trigger, "parameterInterpolate"), "tag 21 editor flags only configure ValueTrigger");
             assertTrue(bool(trigger, "mustFinish"));
             assertEquals(-1, number(trigger, "parameter"));
             assertEquals(0, number(trigger, "value"));
@@ -276,6 +278,11 @@ final class ModernLegacyAnimationTest {
         assertEquals(0, budget.used());
     }
 
+    private static List<Integer> table(JsonObject parent, String key) {
+        return ((JsonArray) parent.get(key)).values().stream().map(v -> (int) ((JsonNumber) v).value()).toList();
+    }
+
+    /** LEGACY EDITOR FLAGS: existing claims in routesLegacyGesturesByFlagsPrefixAndInterpolation. */
     @Test void routesLegacyGesturesByFlagsPrefixAndInterpolation() throws Exception {
         var out = new ByteArrayOutputStream();
         gesture(out, 20, "$layer$Cape", 3); // additive + looping; ENCODING sets layer control + gid
@@ -326,14 +333,23 @@ final class ModernLegacyAnimationTest {
 
             var triggers = objects(animations, "triggers");
             assertEquals(List.of(20, 21, 22, 23, 24), triggers.stream().map(t -> number(t, "id")).toList());
+            // Legacy trigger compilation follows LegacyAnimationParser.Gesture.register:
+            // LAYER is a bit-mask trigger (mask 1, bitMask on), VALUE_LAYER is a byte slider,
+            // and plain GESTURE uses its gid as value. POSE/header records remain parameter -1.
             for (var trigger : triggers) {
                 assertEquals("gestureHeader", string(trigger, "kind"));
                 assertNull(trigger.get("pose"));
-                assertFalse(bool(trigger, "bitMask"));
-                assertFalse(bool(trigger, "parameterInterpolate"));
-                assertEquals(-1, number(trigger, "parameter"));
-                assertEquals(0, number(trigger, "value"));
+                if (string(trigger, "animationType").equals("POSE")) {
+                    assertEquals(-1, number(trigger, "parameter"));
+                    assertEquals(0, number(trigger, "value"));
+                }
             }
+            // id 20 $layer$Cape (the only LAYER in this stream) takes the next layer byte id 2
+            // in parsedData HashMap order. LAYER has no ValueTrigger: bitMask/value=1, mustFinish kept.
+            assertEquals(2, number(triggers.get(0), "parameter"));
+            assertEquals(1, number(triggers.get(0), "value"));
+            assertTrue(bool(triggers.get(0), "bitMask"));
+            assertFalse(bool(triggers.get(0), "parameterInterpolate"));
             assertEquals("LAYER", string(triggers.get(0), "animationType"));
             assertTrue(bool(triggers.get(0), "looping"));
             assertTrue(bool(triggers.get(0), "layerControl"));
@@ -341,20 +357,40 @@ final class ModernLegacyAnimationTest {
             assertEquals(5, number(triggers.get(0), "gid"));
             assertTrue(bool(list.get(0), "additive"), "header additive flag is carried by the animation");
 
+            // id 21 $value$Opacity: the only VALUE_LAYER takes the next layer slot 3. No tag 13
+            // -> sync default 0; no tag 21 -> signed maxValue 0 makes interpolateVal default true;
+            // ValueTrigger has no value mask and loops (looping=true), mustFinish=false.
+            assertEquals(3, number(triggers.get(1), "parameter"));
+            assertEquals(0, number(triggers.get(1), "value"));
+            assertFalse(bool(triggers.get(1), "bitMask"));
+            assertTrue(bool(triggers.get(1), "parameterInterpolate"));
             assertEquals("VALUE_LAYER", string(triggers.get(1), "animationType"));
-            assertFalse(bool(triggers.get(1), "looping"));
+            assertTrue(bool(triggers.get(1), "looping"));
+            assertFalse(bool(triggers.get(1), "mustFinish"));
             assertEquals(-1, number(triggers.get(1), "gid"));
             assertFalse(bool(list.get(1), "additive"));
+            assertEquals(0, table(animations, "parameterDefaults").get(3));
+            assertEquals(0, table(animations, "parameterDefaults").get(2));
 
             assertEquals("SETUP", string(triggers.get(2), "animationType"));
-            assertFalse(bool(triggers.get(2), "looping"));
             assertTrue(bool(list.get(2), "additive"));
             assertEquals("FINISH", string(triggers.get(3), "animationType"));
-            assertTrue(bool(triggers.get(3), "looping"));
             assertFalse(bool(list.get(3), "additive"));
+            for (int header = 2; header <= 3; header++) {
+                assertEquals(-1, number(triggers.get(header), "parameter"));
+                assertEquals(0, number(triggers.get(header), "value"));
+                assertFalse(bool(triggers.get(header), "bitMask"));
+                assertFalse(bool(triggers.get(header), "parameterInterpolate"));
+            }
+            assertTrue(((JsonArray) animations.get("staged")).values().isEmpty(),
+                    "legacy SETUP/FINISH names are not promoted into ANIMATION_NEW staged records");
             assertEquals("GESTURE", string(triggers.get(4), "animationType"));
             assertFalse(bool(triggers.get(4), "looping"));
             assertTrue(bool(triggers.get(4), "mustFinish"));
+            // Plain GESTURE had no ENCODING: Gesture.gid defaults 0 and feeds both gid and value.
+            assertEquals(0, number(triggers.get(4), "gid"));
+            assertEquals(0, number(triggers.get(4), "value"));
+            assertEquals(-1, number(triggers.get(4), "parameter"));
 
             var registry = dev.spm.core.format.cpm.ModernAnimation.parse(animations);
             assertEquals(5, registry.triggers().size());

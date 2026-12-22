@@ -14,6 +14,33 @@ import java.util.*;
  * Each non-END tag is followed by a length-delimited object block. Upstream terminates the stream
  * with the bare END ordinal byte; a framed zero-length END block (as used by ANIMATION_NEW) is
  * tolerated as well. No interpolation or pose evaluation happens here.
+ *
+ * <p>Trigger mapping follows tom5454/CustomPlayerModels@8cdeda4:
+ * {@code ModelPartAnimation.apply} (deprecated ANIMATION_DATA path) builds
+ * {@code LegacyAnimationParser.Gesture} values and {@code LegacyAnimationParser.register} compiles
+ * them into the same {@code AnimationTrigger} subclasses used by ANIMATION_NEW:
+ * <ul>
+ *   <li>GESTURE: {@code GestureTrigger(..., gid, gid, isLoop, mustFinish)}. Both the gesture
+ *       value and gid are the single tag 8/19 {@code rd.gid} byte; when no encoding was written
+ *       {@code ResolvedData.gid} / {@code Gesture.gid} stay -1 (upstream only overwrites with
+ *       a gid != -1).</li>
+ *   <li>LAYER: {@code LayerTrigger(..., parameter, 1, true, mustFinish)}. The parameter is the
+ *       sequence slot assigned by {@code LegacyAnimationParser.addGesture}: the first
+ *       non-staged {@code isLayer()} animation (LAYER or VALUE_LAYER, in stream encounter order)
+ *       gets slot 2, the next slot 3, etc. Value is 1, the bit mask is enabled. Every LAYER is
+ *       it its own {@code BoolParameterToggleButtonData} (mask 1) in this legacy path;
+ *       {@code Group} registration is the only multi-bit path (not reachable from the binary
+ *       ANIMATION_DATA reader, which never sets entry ids) and does not change the mask here.</li>
+ *   <li>VALUE_LAYER: {@code ValueTrigger(..., parameter, maxValue == 0 ? true : interpolateVal)}.
+ *       The default sync byte is the signed tag 13 {@code FORMAT_DATA_LAYER_DEFAULT} value stored
+ *       in the generated parameter array ({@code sync[parameter] = g.defVal}); tag 21 supplies
+ *       {@code interpolateVal} and the signed {@code maxValue}. The resulting parameter table is
+ *       emitted as {@code parameterDefaults} (zero padded to 256, as ModernAnimation.parse reads).</li>
+ *   <li>CUSTOM_POSE: the pose id is not the animation id. Upstream {@code LegacyAnimationParser}
+ *       allocates ggid-like sequential ids (2,3,...) for layer-capable custom poses (starting at 2,
+ *       only for those with ENCODING; see sample).</li>
+ * </ul>
+ * The legacy staged path is name based ({@code finishLoading()}) and is not synthesized here.
  */
 final class ModernLegacyAnimationCodec {
     private static final int END = 0, POSE = 1, GESTURE = 2, ANIMATION_DATA_ROTATION = 3,
@@ -40,8 +67,13 @@ final class ModernLegacyAnimationCodec {
     private static final class ResolvedData {
         String kind, pose, animationType;
         boolean additive, looping, layerControl, mustFinish;
+        boolean bitMask, parameterInterpolate, command, isProperty, sliderInterpolate;
+        boolean hasDefaultValue, hasSliderOptions;
         int gid = -1, priority, duration, frames;
-        String interpolator = ModernAnimationCodec.INTERPOLATORS.get(0);
+        int parameter = -1, value;
+        int defaultValue, maxValue;
+        String interpolator = ModernAnimationCodec.INTERPOLATORS.get(0), rawName, group = "";
+        int order;
         int[] components;
         float[][][] pos, rot, scale, color; // [component][axis][frame]
         boolean[][] show;                    // [component][frame]
@@ -111,6 +143,7 @@ final class ModernLegacyAnimationCodec {
                     var rd = new ResolvedData();
                     rd.kind = "gestureHeader";
                     rd.animationType = gestureType(name);
+                    rd.rawName = name;
                     rd.additive = (flags & 1) != 0;
                     rd.looping = (flags & 2) != 0;
                     parsed.put(id, rd);
@@ -242,24 +275,47 @@ final class ModernLegacyAnimationCodec {
                     rd.mustFinish = true;
                     block.end();
                 }
-                // The legacy-only editor fields below have no slot in the ANIMATION_NEW metadata
-                // schema. When their owner id exists they are still consumed to validate framing.
+                // Legacy-only editor fields. They are not part of ANIMATION_NEW's trigger record,
+                // but the animation target values do consume layerDefault / slider options.
                 case ANIMATION_SLIDER_OPT -> {
                     int id = block.u8();
                     ResolvedData rd = parsed.get(id);
                     if (rd == null) continue;
-                    block.u8(); // interpolateVal (IOHelper.readBoolean)
-                    block.u8(); // maxValue (signed byte, unused by neutral metadata)
+                    rd.sliderInterpolate = block.u8() != 0;      // IOHelper.readBoolean: u8 != 0
+                    rd.maxValue = (byte) block.u8();             // IOHelper.readByte: signed
+                    rd.hasSliderOptions = true;
                     block.end();
                 }
-                case ANIMATION_DATA_LAYER_DEFAULT, ANIMATION_DATA_ORDER -> {
+                case ANIMATION_DATA_LAYER_DEFAULT -> {
                     int id = block.u8();
                     ResolvedData rd = parsed.get(id);
                     if (rd == null) continue;
-                    block.u8(); // signed byte defaultValue / order
+                    rd.defaultValue = (byte) block.u8();         // IOHelper.readByte: signed byte
+                    rd.hasDefaultValue = true;
                     block.end();
                 }
-                case ANIMATION_DATA_IS_PROPERTY, ANIMATION_DATA_COMMAND, ANIMATION_BUTTON_HIDDEN -> {
+                case ANIMATION_DATA_ORDER -> {
+                    int id = block.u8();
+                    ResolvedData rd = parsed.get(id);
+                    if (rd == null) continue;
+                    rd.order = (byte) block.u8();
+                    block.end();
+                }
+                case ANIMATION_DATA_IS_PROPERTY -> {
+                    int id = block.u8();
+                    ResolvedData rd = parsed.get(id);
+                    if (rd == null) continue;
+                    rd.isProperty = true;
+                    block.end();
+                }
+                case ANIMATION_DATA_COMMAND -> {
+                    int id = block.u8();
+                    ResolvedData rd = parsed.get(id);
+                    if (rd == null) continue;
+                    rd.command = true;
+                    block.end();
+                }
+                case ANIMATION_BUTTON_HIDDEN -> {
                     int id = block.u8();
                     ResolvedData rd = parsed.get(id);
                     if (rd == null) continue;
@@ -269,7 +325,7 @@ final class ModernLegacyAnimationCodec {
                     int id = block.u8();
                     ResolvedData rd = parsed.get(id);
                     if (rd == null) continue;
-                    text(block); // group label, consumed but not present in neutral JSON
+                    rd.group = text(block);
                     block.end();
                 }
                 default -> {
@@ -307,9 +363,57 @@ final class ModernLegacyAnimationCodec {
     private JsonObject toJson(Map<Integer, ResolvedData> parsed, int blank, int reset, String profile) throws IOException {
         var animations = new ArrayList<JsonValue>();
         var triggers = new ArrayList<JsonValue>();
+
+        // ModelPartAnimation.apply walks parsedData in HashMap iteration order; the parser gives
+        // each non-staged LAYER / VALUE_LAYER Gesture a layer byte id starting at 2 in that order.
+        // The integer keys hash to themselves: bucket 0..capacity-1, insertion order per bucket.
+        var legacyOrder = legacyHashMapOrder(parsed.keySet());
+        int nextLayerParameter = 2;
+        var layerParameters = new LinkedHashMap<Integer,Integer>();
+        for (int id : legacyOrder) {
+            String type = parsed.get(id).animationType == null ? "" : parsed.get(id).animationType;
+            if ("LAYER".equals(type) || "VALUE_LAYER".equals(type)) layerParameters.put(id, nextLayerParameter++);
+        }
+        // register() builds ParameterDetails from Gesture.defVal for every layer-capable gesture.
+        // The sync table is a byte[]; expose each byte 0..255 (ModernAnimation parameterDefault).
+        int[] parameterDefaults = new int[ModernAnimation.PARAMETER_TABLE_SIZE];
+        for (int id : legacyOrder) {
+            ResolvedData rd = parsed.get(id);
+            Integer parameter = layerParameters.get(id);
+            if (parameter == null) continue;
+            parameterDefaults[parameter] = (rd.hasDefaultValue ? rd.defaultValue : 0) & 0xff;
+            rd.parameter = parameter;
+            rd.looping = true; // LayerTrigger/ValueTrigger call super(..., looping=true, ...)
+            if ("LAYER".equals(rd.animationType)) {
+                rd.value = 1; // LayerTrigger(..., id, mask=1, bitmask=true, mustFinish)
+                rd.bitMask = true;
+                rd.parameterInterpolate = false;
+            } else {
+                rd.value = 0;
+                rd.mustFinish = false; // ValueTrigger has no value/mask/must-finish
+                // ValueTrigger(..., maxValue == 0 ? true : interpolateVal): only this trigger
+                // kind consumes the tag 21 editor flags; other kinds keep the neutral false.
+                rd.parameterInterpolate = rd.maxValue == 0 || rd.sliderInterpolate;
+            }
+        }
+        // GestureTrigger(..., value=g.gid, gid=g.gid, isLoop, mustFinish). addGesture copies
+        // rd.gid into Gesture only when != -1; an unencoded plain GESTURE keeps Java default 0.
         for (var entry : parsed.entrySet()) {
-            int id = entry.getKey();
             ResolvedData rd = entry.getValue();
+            if (!"gestureHeader".equals(rd.kind) || !"GESTURE".equals(rd.animationType)) continue;
+            rd.gid = rd.gid == -1 ? 0 : rd.gid;
+            rd.value = rd.gid;
+            rd.parameter = -1;
+            rd.bitMask = false;
+            rd.parameterInterpolate = false;
+        }
+        // SETUP/FINISH: named legacy names ($pre$/$post$ p:/c:/g:) are classified here, but
+        // upstream finishLoading() folds them into a wrapper owned by the existing target trigger.
+        // The neutral schema has no per-trigger staged anchors and ModernSession expects separate
+        // kind="staged" members without their own ordinary animation, so no partial staged group
+        // is synthesized: kind stays gestureHeader and staged stays empty.
+        for (int id : parsed.keySet()) {
+            ResolvedData rd = parsed.get(id);
             if (rd.components == null) throw new IOException("Legacy animation id " + id + " is missing ANIMATION_INFO");
             animations.add(animationJson(id, rd));
             triggers.add(triggerJson(id, rd));
@@ -323,7 +427,33 @@ final class ModernLegacyAnimationCodec {
         fields.put("profile", new JsonString(profile == null ? "" : profile));
         fields.put("gestureButtons", new JsonArray(new ArrayList<>()));
         fields.put("parameters", new JsonArray(new ArrayList<>()));
+        fields.put("parameterDefaults", new JsonArray(parameterDefaults(parameterDefaults)));
+        fields.put("localParameterDefaults", new JsonArray(parameterDefaults(new int[ModernAnimation.PARAMETER_TABLE_SIZE])));
         return new JsonObject(fields);
+    }
+
+    /**
+     * Iteration order of a default java.util.HashMap populated with these non-negative Integer
+     * ids in encounter order: final capacity is the first power of two above 0.75 load, entries
+     * are visited bucket by bucket and insertion order within each bucket.
+     */
+    private static List<Integer> legacyHashMapOrder(Set<Integer> ids) {
+        int n = ids.size();
+        int capacity = 16;
+        while (n > (int) (capacity * 0.75f)) capacity <<= 1;
+        if (n == 0) return List.of();
+        var buckets = new ArrayList<List<Integer>>(capacity);
+        for (int i = 0; i < capacity; i++) buckets.add(new ArrayList<>());
+        for (int id : ids) buckets.get(id & (capacity - 1)).add(id);
+        var ordered = new ArrayList<Integer>(n);
+        for (var bucket : buckets) ordered.addAll(bucket);
+        return ordered;
+    }
+
+    private static List<JsonValue> parameterDefaults(int[] table) {
+        var values = new ArrayList<JsonValue>(ModernAnimation.PARAMETER_TABLE_SIZE);
+        for (int i = 0; i < ModernAnimation.PARAMETER_TABLE_SIZE; i++) values.add(new JsonNumber(i < table.length ? table[i] & 255 : 0));
+        return values;
     }
 
     private JsonObject animationJson(int triggerId, ResolvedData rd) throws IOException {
@@ -385,13 +515,13 @@ final class ModernLegacyAnimationCodec {
         fields.put("kind", new JsonString(rd.kind));
         if (rd.pose != null) fields.put("pose", new JsonString(rd.pose));
         if (rd.animationType != null) fields.put("animationType", new JsonString(rd.animationType));
-        fields.put("parameter", new JsonNumber(-1));
-        fields.put("value", new JsonNumber(0));
+        fields.put("parameter", new JsonNumber(rd.parameter));
+        fields.put("value", new JsonNumber(rd.value));
         fields.put("gid", new JsonNumber(rd.gid));
         fields.put("looping", new JsonBoolean(rd.looping));
         fields.put("layerControl", new JsonBoolean(rd.layerControl));
-        fields.put("bitMask", new JsonBoolean(false));
-        fields.put("parameterInterpolate", new JsonBoolean(false));
+        fields.put("bitMask", new JsonBoolean(rd.bitMask));
+        fields.put("parameterInterpolate", new JsonBoolean(rd.parameterInterpolate));
         fields.put("mustFinish", new JsonBoolean(rd.mustFinish));
         return new JsonObject(fields);
     }
