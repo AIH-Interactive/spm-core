@@ -225,10 +225,18 @@ public final class ModernAnimation {
             second[unknowns] = rhs[unknowns - 1] / diag[unknowns - 1];
             for (int i = unknowns - 2; i >= 0; i--) second[i + 1] = (rhs[i] - upper[i] * second[i + 2]) / diag[i];
         }
+        // Knot i sits at offset + i. Compared against those knots directly: for the negative offsets a
+        // shifted operand can round onto a knot, so candidate +/-1 is re-checked like a binary search.
         int interval;
         if (operand <= offset) interval = 0;
         else if (operand >= offset + count - 1) interval = count - 2;
-        else interval = (int) Math.floor(operand - offset);
+        else {
+            interval = (int) Math.floor(operand - offset);
+            if (operand < offset + interval) interval--;
+            else if (interval + 1 < count - 1 && operand >= offset + interval + 1) interval++;
+            if (interval < 0) interval = 0;
+            else if (interval > count - 2) interval = count - 2;
+        }
         double t = operand - (offset + interval);
         double a = 1 - t, b = t;
         return a * y[interval] + b * y[interval + 1]
