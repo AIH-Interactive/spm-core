@@ -143,6 +143,9 @@ public final class CpmBinaryAdapter extends StaticCpmAdapter {
                         block.end();
                         found=true;
                     }
+                    case 23 -> {
+                        metadata.put("animations",new ModernAnimationCodec(quota,req.cancellation()).decode(block.copy()));
+                    }
                     default -> {
                         if (kind>23) throw unsupported(req,"Unknown model block "+kind);
                     }
