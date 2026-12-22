@@ -148,6 +148,9 @@ public final class CpmBinaryAdapter extends StaticCpmAdapter {
                         block.end();
                         found=true;
                     }
+                    case 10 -> {
+                        metadata.put("animations",new ModernLegacyAnimationCodec(quota,req.cancellation()).decode(block.copy()));
+                    }
                     case 23 -> {
                         metadata.put("animations",new ModernAnimationCodec(quota,req.cancellation()).decode(block.copy()));
                     }
