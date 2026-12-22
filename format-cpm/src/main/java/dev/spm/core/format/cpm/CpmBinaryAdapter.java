@@ -87,6 +87,7 @@ public final class CpmBinaryAdapter extends StaticCpmAdapter {
             var boxes=new StaticBoxes(quota);
             var parts=new ArrayList<Part>();
             var effects=new ArrayList<ModernBlocks>();
+            var effectBlocks=new ArrayList<ModernBlocks>();
             boolean found=false;
             var metadata=new LinkedHashMap<String,JsonValue>();
             metadata.put("name",new JsonString(name));
@@ -110,7 +111,11 @@ public final class CpmBinaryAdapter extends StaticCpmAdapter {
                 }
                 types.add(new JsonNumber(kind));
                 switch(kind) {
-                    case 8 -> effects.add(block);
+                    case 8 -> {
+                        byte[] raw=block.copy();
+                        effects.add(new ModernBlocks(raw));
+                        effectBlocks.add(new ModernBlocks(raw));
+                    }
                     case 9 -> throw unsupported(req,"UUID-locked model requires authorised host resolution");
                     case 2,6,20 -> throw unsupported(req,"Template or external package requires host resolution");
                     case 3,4 -> {
@@ -167,6 +172,9 @@ public final class CpmBinaryAdapter extends StaticCpmAdapter {
                 else { part.inflate=effect.i16()/682d; part.scale=effect.fixed(); }
                 effect.end();
             }
+            // All effect declarations are also retained in neutral JSON (no game objects). A malformed
+            // effect that the historical geometry loop skipped still fails this full decode.
+            metadata.put("renderEffects",ModernEffectsCodec.decode(effectBlocks,quota,req.cancellation()));
             for(int i=0;i<parts.size();i++) {
                 quota.cancellation.check();
                 parts.get(i).emit(boxes,i);
