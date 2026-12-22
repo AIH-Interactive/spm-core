@@ -22,9 +22,19 @@ public final class ModernSession implements AutoCloseable {
     private final Map<String,Integer> boneNames = new HashMap<>();
     private final Map<Integer,Integer> cubeBones = new HashMap<>();
     private final boolean[] canRecolor;
+    /** Main trigger id -> index in registry.staged(). Only triggers in this list run staged groups. */
+    private final Map<Integer,Integer> stagedMainByIndex = new LinkedHashMap<>();
+    /** Live staged groups keyed by the staged index. */
+    private final Map<Integer,Group> groups = new HashMap<>();
     private Frame frame;
     private long lastTick = Long.MIN_VALUE;
     private boolean closed;
+
+    private static final class Group {
+        long startMillis;
+        boolean done;
+        Group(long startMillis) { this.startMillis = startMillis; }
+    }
 
     public ModernSession(ModelAsset asset, ResourceBudget budget) {
         lease = asset.acquire();
@@ -32,9 +42,9 @@ public final class ModernSession implements AutoCloseable {
             var doc = lease.document();
             if (!doc.sourceFormat().equals("cpm-modern"))
                 throw new IllegalArgumentException("Expected Modern");
-            if (!(doc.metadata().get("animations") instanceof JsonObject animations))
-                throw new IllegalArgumentException("Modern model has no animation metadata");
-            registry = ModernAnimation.parse(animations);
+            if (doc.metadata().get("animations") instanceof JsonObject animations)
+                registry = ModernAnimation.parse(animations);
+            else registry = new Registry(List.of(), List.of(), new int[0], 0, 0, "");
             rig = doc.skeleton();
             for (int i = 0; i < rig.boneCount(); i++) boneNames.put(rig.names().get(i), i);
             // Binary and project adapters name one bone per cube; upstream cube ids start at 10.
@@ -44,12 +54,44 @@ public final class ModernSession implements AutoCloseable {
                 cubeBones.put(id, bone);
             }
             canRecolor = new boolean[rig.boneCount()];
-            authored = doc.bindPose();
+            authored = applyRenderEffects(doc);
+            int[] staged = registry.staged();
+            for (int i = 0; i < staged.length; i++) stagedMainByIndex.put(staged[i], i);
             long charge = 4096L + rig.boneCount() * 512L + registry.animations().size() * 256L;
             credits = budget.reserve(charge);
             try { frame = new Frame(authored); }
             catch (RuntimeException | Error e) { credits.close(); throw e; }
         } catch (RuntimeException | Error e) { lease.close(); throw e; }
+    }
+
+    /** Applies model-wide RENDER_EFFECT declarations that alter the authored pose (GLOW/HIDE/COLOR). */
+    private BonePose applyRenderEffects(ModelDocument doc) {
+        BonePose bind = doc.bindPose();
+        if (!(doc.metadata().get("renderEffects") instanceof JsonObject holder)
+                || !(holder.get("effects") instanceof JsonArray effects)) return bind;
+        float[] rotations = bind.rotations(), translations = bind.translations(), scales = bind.scales();
+        boolean[] ownHidden = bind.ownHidden(), children = bind.childrenHidden();
+        int[] glow = bind.glow(), colors = bind.colorsRgba();
+        for (var raw : effects.values()) {
+            if (!(raw instanceof JsonObject effect)) continue;
+            String type = effect.get("type") instanceof JsonString s ? s.value() : "";
+            if (!(effect.get("id") instanceof JsonNumber idNumber)) continue;
+            Integer bone = cubeBones.get((int) idNumber.value());
+            if (bone == null) continue;
+            switch (type) {
+                case "GLOW" -> glow[bone] = 15;
+                case "HIDE" -> ownHidden[bone] = true;
+                case "COLOR" -> {
+                    if (!(effect.get("rgb") instanceof JsonNumber rgbNumber)) continue;
+                    int rgb = (int) rgbNumber.value();
+                    int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+                    canRecolor[bone] = true;
+                    colors[bone] = 0xff000000 | (b << 16) | (g << 8) | r;
+                }
+                default -> { }
+            }
+        }
+        return new BonePose(rotations, translations, scales, ownHidden, children, glow, colors);
     }
 
     public int boneCount() { return rig.boneCount(); }
@@ -61,7 +103,8 @@ public final class ModernSession implements AutoCloseable {
         if (bone != null) canRecolor[bone] = allowed;
     }
 
-    private record Play(Animation animation, Trigger trigger) {}
+    /** One animation evaluation at an absolute animation time in milliseconds. */
+    private record Play(Animation animation, double timeMillis) {}
 
     public synchronized Frame sample(long tick, double partial, Map<String,Double> inputs, CancellationToken token) {
         if (closed) throw new IllegalStateException("Session closed");
@@ -73,16 +116,19 @@ public final class ModernSession implements AutoCloseable {
         var poses = collectPoses(in, millis);
         var playing = new ArrayList<Play>();
         for (var trigger : registry.triggers()) {
-            if (trigger.kind().equals("builtin")) {
-                if (trigger.pose() != null && poses.contains(trigger.pose()))
-                    addAnimations(playing, trigger);
-            } else if (trigger.kind().equals("named")) {
-                if (canPlayNamed(trigger, in, poses)) addAnimations(playing, trigger);
-            } else if (trigger.kind().equals("parameter")) {
-                if (canPlayParameter(trigger, in)) addAnimations(playing, trigger);
+            if (trigger.kind().equals("staged")) continue; // driven by their staged group below
+            if (stagedMainByIndex.containsKey(trigger.id())) continue; // handled as a staged group
+            if (!canPlay(trigger, in, poses)) continue;
+                double animationTime = millis;
+                if (trigger.kind().equals("named") && "VALUE_LAYER".equals(trigger.animationType())) {
+                int value = layerValue(in, trigger.parameter());
+                if (value < 0) value = 0;
+                animationTime = (value & 255) / 256.0 * 1000.0;
             }
+            addAnimations(playing, trigger, animationTime);
         }
-        playing.sort(Comparator.comparingInt(p -> p.animation.priority()));
+        tickStagedGroups(millis, in, poses, playing, token);
+        playing.sort(Comparator.comparingInt(p -> p.animation().priority()));
         int n = rig.boneCount();
         float[] rotations = authored.rotations(), translations = authored.translations(), scales = authored.scales();
         boolean[] hidden = authored.ownHidden().clone(), children = authored.childrenHidden().clone();
@@ -91,7 +137,7 @@ public final class ModernSession implements AutoCloseable {
             token.check();
             var animation = play.animation();
             if (animation.duration() <= 0) throw new IllegalArgumentException("Invalid Modern animation duration");
-            double step = millis % animation.duration() / animation.duration();
+            double step = play.timeMillis() % animation.duration() / animation.duration();
             // upstream Animation.animate: float step = millis % duration / duration * frames (in curve)
             applyAnimation(animation, step, rotations, translations, scales, hidden, colors, n);
         }
@@ -101,10 +147,127 @@ public final class ModernSession implements AutoCloseable {
         return frame;
     }
 
-    private void addAnimations(List<Play> playing, Trigger trigger) {
+    private void addAnimations(List<Play> playing, Trigger trigger, double timeMillis) {
         for (var animation : registry.animations()) {
-            if (animation.trigger() == trigger.id()) playing.add(new Play(animation, trigger));
+            if (animation.trigger() == trigger.id()) playing.add(new Play(animation, timeMillis));
         }
+    }
+
+    /**
+     * Staged groups: {@code registry.staged()[fi]} is the main trigger id; stage triggers carry
+     * kind "staged" and stageId fi (or the main id). SETUP runs once, then PLAY loops until the
+     * mustFinish durations elapse, then FINISH plays once. A group exists while its main trigger is
+     * true or until a running mustFinish animation completes after the trigger went false.
+     */
+    private void tickStagedGroups(double millis, Map<String,Double> in, Set<String> poses,
+                                  List<Play> playing, CancellationToken token) {
+        var staged = registry.staged();
+        for (int fi = 0; fi < staged.length; fi++) {
+            int mainId = staged[fi];
+            Trigger main = null;
+            for (var t : registry.triggers()) if (t.id() == mainId) { main = t; break; }
+            if (main == null) continue;
+            boolean active = canPlay(main, in, poses);
+            var state = groups.get(fi);
+            if (!active && state == null) continue;
+            if (active && state == null) {
+                state = new Group((long) millis);
+                groups.put(fi, state);
+            }
+            if (state == null) continue;
+            var setups = new ArrayList<Play>();
+            var plays = new ArrayList<Play>();
+            var finishes = new ArrayList<Play>();
+            for (var trigger : registry.triggers()) {
+                if (!trigger.kind().equals("staged")) continue;
+                boolean member = trigger.stageId() == fi || trigger.stageId() == mainId;
+                if (!member || trigger.stage() == null) continue;
+                switch (trigger.stage()) {
+                    case "SETUP" -> addAnimations(setups, trigger, 0);
+                    case "PLAY" -> addAnimations(plays, trigger, 0);
+                    case "FINISH" -> addAnimations(finishes, trigger, 0);
+                    default -> { }
+                }
+            }
+            // Trigger "mustFinish" lives on the stage trigger carrying the animation's trigger id.
+            long setupDuration = 0;
+            for (var p : setups) setupDuration = Math.max(setupDuration, p.animation().duration());
+            long playFinishAfter = 0;
+            for (var p : plays) {
+                Trigger owner = ownerOf(p.animation().trigger());
+                if (owner != null && owner.mustFinish())
+                    playFinishAfter = Math.max(playFinishAfter, p.animation().duration());
+            }
+            long finishDuration = 0;
+            for (var p : finishes) finishDuration = Math.max(finishDuration, p.animation().duration());
+            double elapsed = millis - state.startMillis;
+            if (elapsed < setupDuration) {
+                for (var p : setups) {
+                    token.check();
+                    playing.add(new Play(p.animation(), elapsed));
+                }
+                if (!active) groups.remove(fi);
+                continue;
+            }
+            double playStart = state.startMillis + setupDuration;
+            double playElapsed = millis - playStart;
+            if (playFinishAfter > 0 && playElapsed >= playFinishAfter) {
+                double finishStart = playStart + playFinishAfter;
+                double finishElapsed = millis - finishStart;
+                if (finishElapsed >= finishDuration) {
+                    state.done = true;
+                    groups.remove(fi);
+                } else {
+                    for (var p : finishes) {
+                        token.check();
+                        if (finishElapsed < p.animation().duration())
+                            playing.add(new Play(p.animation(), finishElapsed));
+                    }
+                    if (!active && finishElapsed >= finishDuration) groups.remove(fi);
+                }
+            } else {
+                for (var p : plays) {
+                    token.check();
+                    playing.add(new Play(p.animation(), playElapsed));
+                }
+                if (!active) groups.remove(fi);
+            }
+        }
+    }
+
+    private Trigger ownerOf(int triggerId) {
+        for (var t : registry.triggers()) if (t.id() == triggerId) return t;
+        return null;
+    }
+
+    private boolean canPlay(Trigger trigger, Map<String,Double> in, Set<String> poses) {
+        if (trigger.kind().equals("builtin"))
+            return trigger.pose() != null && poses.contains(trigger.pose());
+        if (trigger.kind().equals("named") || trigger.kind().equals("gestureHeader")) {
+            String type = trigger.kind().equals("gestureHeader") ? "GESTURE"
+                    : (trigger.animationType() == null ? "" : trigger.animationType());
+            switch (type) {
+                case "GESTURE":
+                    return in.containsKey("gesture") && (int) Math.round(number(in, "gesture")) == trigger.value();
+                case "LAYER": {
+                    int v = layerValue(in, trigger.parameter());
+                    return v >= 0 && (trigger.bitMask() ? (v & trigger.value()) == trigger.value()
+                            : v == trigger.value());
+                }
+                case "VALUE_LAYER":
+                    return true;
+                case "CUSTOM_POSE":
+                    return poses.contains("CUSTOM:" + trigger.value());
+                default:
+                    return false;
+            }
+        }
+        if (trigger.kind().equals("parameter")) {
+            int v = layerValue(in, trigger.parameter());
+            if (v < 0) v = 0;
+            return trigger.bitMask() ? (v & trigger.value()) == trigger.value() : v == trigger.value();
+        }
+        return false;
     }
 
     private void applyAnimation(Animation animation, double step, float[] rotations, float[] translations,
@@ -171,26 +334,9 @@ public final class ModernSession implements AutoCloseable {
     }
     private static int clamp255(double v) { return (int) Math.max(0, Math.min(255, Math.round(v))); }
 
-    private boolean canPlayNamed(Trigger trigger, Map<String,Double> in, Set<String> poses) {
-        String type = trigger.animationType() == null ? "" : trigger.animationType();
-        return switch (type) {
-            case "GESTURE" -> in.containsKey("gesture") && (int) (double) in.get("gesture") == trigger.value();
-            case "LAYER" -> trigger.parameter() >= 0 && layerValue(in, trigger.parameter()) >= 0
-                    && (trigger.bitMask() ? (layerValue(in, trigger.parameter()) & trigger.value()) == trigger.value()
-                                          : layerValue(in, trigger.parameter()) == trigger.value());
-            case "VALUE_LAYER" -> true;
-            case "CUSTOM_POSE" -> poses.contains("CUSTOM:" + trigger.value());
-            default -> false;
-        };
-    }
     private static int layerValue(Map<String,Double> in, int parameter) {
         Double v = in.get("layer." + parameter);
         return v == null ? -1 : (int) (double) v;
-    }
-    private boolean canPlayParameter(Trigger trigger, Map<String,Double> in) {
-        int v = layerValue(in, trigger.parameter());
-        if (v < 0) v = 0;
-        return trigger.bitMask() ? (v & trigger.value()) == trigger.value() : v == trigger.value();
     }
 
     private Set<String> collectPoses(Map<String,Double> in, double millis) {
@@ -216,8 +362,7 @@ public final class ModernSession implements AutoCloseable {
         if (flag(in, "riding")) return "RIDING";
         if (flag(in, "creativeFlying")) return "CREATIVE_FLYING";
         if (flag(in, "swimming")) return "SWIMMING";
-        if (flag(in, "sneaking"))
-            return (Math.abs(number(in, "moveAmountX")) > 0 || Math.abs(number(in, "moveAmountZ")) > 0) ? "SNEAKING" : "SNEAKING";
+        if (flag(in, "sneaking")) return "SNEAKING";
         if (flag(in, "sprinting")) return "RUNNING";
         if (Math.abs(number(in, "moveAmountX")) > 0 || Math.abs(number(in, "moveAmountZ")) > 0) return "WALKING";
         return "STANDING";
@@ -232,6 +377,7 @@ public final class ModernSession implements AutoCloseable {
         if (closed) return;
         closed = true;
         frame = null;
+        groups.clear();
         credits.close();
         lease.close();
     }
