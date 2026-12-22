@@ -22,6 +22,8 @@ public final class ModernSession implements AutoCloseable {
     private final Map<String,Integer> boneNames = new HashMap<>();
     private final Map<Integer,Integer> cubeBones = new HashMap<>();
     private final boolean[] canRecolor;
+    private record CopyRule(int fromCube,int toCube,int mask,double multiply) {}
+    private final List<CopyRule> copyRules = new ArrayList<>();
     /** Main trigger id -> index in registry.staged(). Only triggers in this list run staged groups. */
     private final Map<Integer,Integer> stagedMainByIndex = new LinkedHashMap<>();
     /** Live staged groups keyed by the staged index. */
@@ -54,6 +56,7 @@ public final class ModernSession implements AutoCloseable {
                 cubeBones.put(id, bone);
             }
             canRecolor = new boolean[rig.boneCount()];
+            readCopyRules(doc);
             authored = applyRenderEffects(doc);
             int[] staged = registry.staged();
             for (int i = 0; i < staged.length; i++) stagedMainByIndex.put(staged[i], i);
@@ -62,6 +65,60 @@ public final class ModernSession implements AutoCloseable {
             try { frame = new Frame(authored); }
             catch (RuntimeException | Error e) { credits.close(); throw e; }
         } catch (RuntimeException | Error e) { lease.close(); throw e; }
+    }
+
+    /** Reads COPY_TRANSFORM effects: bit masks follow upstream CopyTransform (bit 14 selects multiply). */
+    private void readCopyRules(ModelDocument doc) {
+        if (!(doc.metadata().get("renderEffects") instanceof JsonObject holder)
+                || !(holder.get("effects") instanceof JsonArray effects)) return;
+        for (var raw : effects.values()) {
+            if (!(raw instanceof JsonObject effect)) continue;
+            if (!(effect.get("type") instanceof JsonString type) || !type.value().equals("COPY_TRANSFORM")) continue;
+            if (!(effect.get("from") instanceof JsonNumber from) || !(effect.get("to") instanceof JsonNumber to)
+                    || !(effect.get("copy") instanceof JsonNumber mask)) continue;
+            double multiplier = effect.get("multiply") instanceof JsonNumber m ? m.value() : 1.0;
+            if (!Double.isFinite(multiplier)) throw new IllegalArgumentException("Non-finite copy multiplier");
+            copyRules.add(new CopyRule((int) from.value(), (int) to.value(), (int) mask.value(), multiplier));
+        }
+    }
+
+    /** Applies post-animation copy-transform rules in declaration order.
+     *  Position channels are stored in Core blocks here; upstream copies pixel values, so the
+     *  conversion is applied when reading the source and inverted when writing the target. */
+    private void applyCopyRules(float[] rotations, float[] translations, float[] scales,
+                                boolean[] hidden, int[] colors) {
+        for (var rule : copyRules) {
+            Integer source = cubeBones.get(rule.fromCube()), target = cubeBones.get(rule.toCube());
+            if (source == null || target == null) continue;
+            int mask = rule.mask();
+            boolean additive = (mask & (1 << 11)) != 0;
+            double mul = rule.multiply();
+            for (int axis = 0; axis < 3; axis++) {
+                int s = source * 3 + axis, d = target * 3 + axis;
+                // Position bits 0..2: Core translations are in model blocks; upstream copies pixels.
+                if ((mask & (1 << axis)) != 0) {
+                    double copied = translations[s] * 16.0 * mul;
+                    double value = additive ? translations[d] * 16.0 + copied : copied;
+                    translations[d] = finite((float) (value / 16.0));
+                }
+                // Rotation bits 3..5.
+                if ((mask & (1 << (3 + axis))) != 0) {
+                    double copied = rotations[s] * mul;
+                    rotations[d] = finite((float) (additive ? rotations[d] + copied : copied));
+                }
+                // Scale bits 6..8: upstream setRenderScale ignores zero components.
+                if ((mask & (1 << (6 + axis))) != 0) {
+                    double value = scales[s] * mul;
+                    if (value != 0) scales[d] = finite((float) (additive ? scales[d] * value : value));
+                }
+            }
+            if ((mask & (1 << 9)) != 0) hidden[target] = hidden[source];
+            if ((mask & (1 << 10)) != 0) colors[target] = colors[source];
+        }
+    }
+    private static float finite(float value) {
+        if (!Float.isFinite(value)) throw new IllegalArgumentException("Non-finite Modern channel");
+        return value;
     }
 
     /** Applies model-wide RENDER_EFFECT declarations that alter the authored pose (GLOW/HIDE/COLOR). */
@@ -141,6 +198,7 @@ public final class ModernSession implements AutoCloseable {
             // upstream Animation.animate: float step = millis % duration / duration * frames (in curve)
             applyAnimation(animation, step, rotations, translations, scales, hidden, colors, n);
         }
+        if (!copyRules.isEmpty()) applyCopyRules(rotations, translations, scales, hidden, colors);
         var pose = new BonePose(rotations, translations, scales, hidden, children, glow, colors);
         frame = new Frame(pose);
         lastTick = tick;
