@@ -28,6 +28,8 @@ public final class MolangContext {
     VarStore varStore;
     private final MolangBindings bindings;
     private MolangPhysics physics;
+    /** When an owner advances physics at render cadence, overlays only read the shared clock. */
+    private boolean physicsExternallyDriven;
     private final boolean effectsAllowed;
     private static final java.util.Set<String> EFFECTS=java.util.Set.of("ysm.sync","ysm.defer","ysm.play_sound","ysm.stop_sound","ysm.stop_all_sounds","ysm.particle","ysm.abs_particle","ysm.bone_color","ysm.bone_transparency","ysm.bone_glow","ctrl.set_animation","ctrl.set_beginning_transition_length","ctrl.reset","ctrl.indicate_reload");
     private static final java.util.Set<String> SOUND_RESULTS=java.util.Set.of("ysm.play_sound","ysm.stop_sound","ysm.stop_all_sounds");
@@ -87,9 +89,13 @@ public final class MolangContext {
     private Map<String,MolangValue> contextVariables;
     private StepTimelineDedup timelineDedup;
     private TimelineBudget.Planner timelinePlanner;
-    private MolangContext shareHooks(MolangContext child) {child.hookState=hookState;child.deferredCount=deferredCount;child.codedControl=codedControl;child.controllerScope=controllerScope;child.boneScope=boneScope;child.contextVariables=contextVariables;child.timelineDedup=timelineDedup;child.timelinePlanner=timelinePlanner;return child;}
+    private MolangContext shareHooks(MolangContext child) {child.hookState=hookState;child.deferredCount=deferredCount;child.codedControl=codedControl;child.controllerScope=controllerScope;child.boneScope=boneScope;child.contextVariables=contextVariables;child.timelineDedup=timelineDedup;child.timelinePlanner=timelinePlanner;child.physicsExternallyDriven=physicsExternallyDriven;return child;}
     void timelinePlanner(TimelineBudget.Planner planner) {timelinePlanner=planner;}
     TimelineBudget.Planner timelinePlanner() {return timelinePlanner;}
+    /** Render-clock owners advance the shared filter state once per evaluation; step overlays must not re-advance it. */
+    void physicsExternallyDriven(boolean value) {physicsExternallyDriven=value;}
+    boolean physicsExternallyDriven() {return physicsExternallyDriven;}
+    void advancePhysics(double seconds) {physics.advance(seconds,budget);}
 
     /**
      * Owner-private savepoint used to contain a single controller/program failure. It captures the
@@ -137,24 +143,24 @@ public final class MolangContext {
     MolangContext overlayMember(String name,Map<String,MolangValue> contextState,java.util.List<java.util.List<MolangValue>> deferred,
                                 double lifeTime,double deltaTime,double animTime,boolean finished) {
         double lt = finite(lifeTime);
-        physics.advance(lt, budget);
+        if (!physicsExternallyDriven) physics.advance(lt, budget);
         double fin = finished ? 1.0 : 0.0;
         MolangContext child=shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),finite(animTime),fin,fin,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
         child.controllerScope=name;child.contextVariables=contextState;child.hookState=new HookState(hookState.handlers,hookState.syncMode,deferred);child.hookState.phaseArguments=hookState.phaseArguments;return child;
     }
     MolangContext overlayStep(double lifeTime, double deltaTime) {
         double lt = finite(lifeTime);
-        physics.advance(lt, budget);
+        if (!physicsExternallyDriven) physics.advance(lt, budget);
         return shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
     }
     MolangContext overlayLifeTime(double lifeTime) {
         double lt = finite(lifeTime);
-        physics.advance(lt, budget);
+        if (!physicsExternallyDriven) physics.advance(lt, budget);
         return shareHooks(new MolangContext(queries,queryOverrides,lt,ovDeltaTime,ovAnimTime,ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
     }
     MolangContext overlayEvent(double animTime, double lifeTime, double deltaTime) {
         double lt = finite(lifeTime);
-        physics.advance(lt, budget);
+        if (!physicsExternallyDriven) physics.advance(lt, budget);
         return shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),finite(animTime),ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,ovAnimFinished,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
     }
     MolangContext overlayAnimTime(double animTime) {
@@ -172,7 +178,7 @@ public final class MolangContext {
     }
     MolangContext overlayPlayerStep(double animTime, double lifeTime, double deltaTime, boolean finished) {
         double lt = finite(lifeTime);
-        physics.advance(lt, budget);
+        if (!physicsExternallyDriven) physics.advance(lt, budget);
         return shareHooks(new MolangContext(queries,queryOverrides,lt,finite(deltaTime),finite(animTime),ovAllAnimFinished,ovAnyAnimFinished,ovStateTime,finished ? 1.0 : 0.0,varStore,functions,parameters,positionalArgs,budget,random,bindings,physics,effectsAllowed,pending));
     }
     MolangValue contextVariable(String name) {return contextVariables==null?parameter(name):lookup(contextVariables,name);}
@@ -248,7 +254,7 @@ public final class MolangContext {
             String k = entry.getKey();
             double v = finite(entry.getValue());
             switch (k) {
-                case "life_time" -> { lt = v; physics.advance(v, budget); }
+                case "life_time" -> { lt = v; if (!physicsExternallyDriven) physics.advance(v, budget); }
                 case "delta_time" -> dt = v;
                 case "anim_time" -> at = v;
                 case "all_animations_finished" -> aaf = v;

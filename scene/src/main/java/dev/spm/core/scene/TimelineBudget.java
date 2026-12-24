@@ -156,6 +156,12 @@ public final class TimelineBudget {
             return divisor;
         }
 
+        void recordDivisor(String programId, boolean pure, int divisor) {
+            Usage usage = usages.computeIfAbsent(programId, key -> new Usage());
+            usage.pure = pure;
+            usage.divisor = Math.max(1, divisor);
+        }
+
         void record(String programId, boolean pure, long chargedSteps, boolean executed) {
             Usage usage = usages.computeIfAbsent(programId, key -> new Usage());
             usage.pure = pure;

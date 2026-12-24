@@ -27,6 +27,23 @@ public final class CodedAnimationCollection {
     private long sequence;
     private CodedPoseFrame lastFrame;
     private TimelineBudget.Planner planner=new TimelineBudget.Planner();
+    /**
+     * Render-cadence physics mode (opt-in via {@link #renderRatePhysics(boolean)}). Controller
+     * graphs and non-pure authored animation cues remain anchored to the 60 Hz animation step.
+     * {@code ysm.first_order/second_order} filters and statically pure authored simulation clips
+     * advance on every new render-clock evaluation, including frames that execute zero integer
+     * steps, by the actual wall-clock delta between evaluations. Disabled by default so existing
+     * hosts/tests retain the historic fixed-step contract until explicitly upgraded.
+     */
+    private boolean renderRatePhysics;
+    /** Committed render-clock physics time in seconds; the filter table has been advanced to it. */
+    private double renderPhysicsTime;
+    /** Whether {@link #renderPhysicsLastNanos} holds a committed render-clock anchor. */
+    private boolean renderPhysicsStarted;
+    /** Nanosecond anchor of the last committed render evaluation. */
+    private long renderPhysicsLastNanos;
+    /** Whether the last committed evaluation actually ran the render-clock physics pass. */
+    private boolean renderPhysicsApplied;
     private final long[] quarantineUntil;
     private final int[] failureBackoff;
     private int degradedStreak;
@@ -52,6 +69,20 @@ public final class CodedAnimationCollection {
         maximumCatchUp=maximumCatchUpSteps;this.seed=seed;random=seed;clock=new FixedStepClock(maximumCatchUpSteps);members=initial();mixer=new CodedPoseMixer(bind);
         quarantineUntil=new long[definitions.size()];failureBackoff=new int[definitions.size()];
     }
+    /** Enables render-cadence physics for this owner and returns it. Opt-in; off by default. */
+    public synchronized CodedAnimationCollection renderRatePhysics(boolean enabled) {
+        renderRatePhysics=enabled;
+        return this;
+    }
+    /** Whether render-cadence physics is enabled for this owner. */
+    public synchronized boolean renderRatePhysics() {return renderRatePhysics;}
+    /**
+     * Whether the most recent committed evaluation of this owner ran the render-clock physics
+     * pass and therefore produced a fresh pose on a fixed-step zero frame. A caller typically
+     * reads this immediately after evaluate() to avoid applying legacy sub-step interpolation on
+     * top of an already render-rate-resolved pose. Returns false for the default historic mode.
+     */
+    public synchronized boolean lastEvaluationAppliedRenderPhysics() {return renderPhysicsApplied;}
     private List<CodedPlayback> initial() {
         return definitions.stream().map(definition->new CodedPlayback(library,bind.boneCount(),definition.beginningTransitionTicks(),definition.additive(),bind,definition.jsonController())).toList();
     }
@@ -65,6 +96,16 @@ public final class CodedAnimationCollection {
         Objects.requireNonNull(inputs);Objects.requireNonNull(budget);
         long totalBefore=budget.remainingSteps();
         var nextClock=clock.copy();var advance=nextClock.advance(nowNanos);
+        renderPhysicsApplied=false;
+        double renderTime=renderPhysicsTime;
+        if(renderRatePhysics) {
+            if(renderPhysicsStarted) {
+                if(nowNanos<renderPhysicsLastNanos) throw new IllegalArgumentException("Render physics clock cannot regress");
+                renderTime+=(nowNanos-renderPhysicsLastNanos)/1_000_000_000.0;
+            } else {
+                renderTime=Math.max(renderTime,advance.totalSteps()/60.0);
+            }
+        }
         if(recoverySkip>0 && advance.executedSteps()>0) return commitRecoverySkip(frameId,nextClock,advance,totalBefore,budget);
         try { budget.step(); }
         catch(MolangException failure) {
@@ -72,7 +113,8 @@ public final class CodedAnimationCollection {
                 return commitDegraded(frameId,nextClock,advance,totalBefore,budget,new FrameMeter(definitions));
             throw failure;
         }
-        if (lastFrame != null && advance.executedSteps() == 0 && hooks.afterFrame().isEmpty()) {
+        boolean renderWork=renderRatePhysics && lastFrame!=null && renderTime>renderPhysicsTime && hasRenderPhysicsWork(members);
+        if (lastFrame != null && advance.executedSteps() == 0 && hooks.afterFrame().isEmpty() && !renderWork) {
             budget.steps(members.size());
             budget.checkCancelled();
             var frame = new CodedPoseFrame(instanceId, generation, frameId, advance.totalSteps(),
@@ -83,19 +125,27 @@ public final class CodedAnimationCollection {
             return frame;
         }
         var meter=new FrameMeter(definitions);
+        boolean renderPassRan=false;
         try {
             var nextMixer=mixer.candidate(spareMixer);
-            spareMixer=null; // discard failed candidates, including partially marked channels
+            spareMixer=null;
             var nextMembers=new ArrayList<CodedPlayback>(members.size());
             for (int i = 0, n = members.size(); i < n; i++) nextMembers.add(members.get(i).copy());
             var context=new MolangContext(inputs,priorState(),functions,budget,random,hooks);
             context.timelinePlanner(planner);
+            if(renderRatePhysics && lastFrame!=null) {
+                context.physicsExternallyDriven(true);
+                context.advancePhysics(renderTime);
+            }
             for(var member:nextMembers)context.retainedDeferred(member.deferred.size());
             boolean applyOneShot=true;
             boolean firstPulse = true;
             if(lastFrame==null){context.initializeHooks();pulse(0,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,true,firstPulse,meter);applyOneShot=false;firstPulse=false;}
             for(int offset=advance.executedSteps()-1;offset>=0;offset--){pulse(advance.totalSteps()-offset,nextMembers,context,inputs.effectsAllowed(),inputs.controllerCommands(),nextMixer,applyOneShot,firstPulse,meter);applyOneShot=false;firstPulse=false;}
             var finalContext=context.overlayLifeTime(advance.totalSteps()/60.0);finalContext.afterFrameHooks();finalContext.flushDeferred();
+            if(renderRatePhysics && lastFrame!=null && renderTime>renderPhysicsTime) {
+                renderPassRan=renderPhysicsPass(nextMembers,nextMixer,context,advance.totalSteps(),renderTime,renderTime-renderPhysicsTime);
+            }
             var snapshots=new ArrayList<CodedControllerSnapshot>(nextMembers.size());
             budget.steps(nextMembers.size());
             for(int index=0;index<nextMembers.size();index++) {
@@ -113,6 +163,8 @@ public final class CodedAnimationCollection {
             var nextScripts=context.snapshot();long nextRandom=context.randomState();budget.checkCancelled();
             var frame=new CodedPoseFrame(instanceId,generation,frameId,advance.totalSteps(),advance.totalSteps()/60.0,pose,nextScripts.numericView(),snapshots,effects);
             clock=nextClock;members=nextMembers;spareMixer=mixer;mixer=nextMixer;scripts=nextScripts;random=nextRandom;sequence=nextSequence;lastFrame=frame;publish(nextScripts);
+            if(renderRatePhysics) { renderPhysicsTime=renderTime; renderPhysicsLastNanos=nowNanos; renderPhysicsStarted=true; }
+            renderPhysicsApplied=renderPassRan;
             degradedStreak=0;recoverySkip=0;
             lastCost=frameCost(frameId,advance,totalBefore,budget,meter.snapshot(),false,false,0);
             return frame;
@@ -122,6 +174,102 @@ public final class CodedAnimationCollection {
         }
     }
 
+    /** Whether any committed member has an active, statically pure render-clock simulation. */
+    private boolean hasRenderPhysicsWork(List<CodedPlayback> candidates) {
+        for (var member : candidates) {
+            if (member.jsonActive && member.jsonRuntime != null && member.jsonInitialized) {
+                for (var weighted : member.jsonRuntime.activeClips()) {
+                    if (weighted.weight()>0 && pureSimulationClip(library.clip(weighted.clip().name()))) return true;
+                }
+            } else if (!member.jsonActive && member.contributing && member.clip != null
+                    && member.phase == CodedPlayback.Phase.RUNNING && pureSimulationClip(member.clip)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    private boolean pureSimulationClip(PoseAnimationLibrary.Clip clip) {
+        // Delayed clips keep their authored schedule/range path; take them over only when that
+        // path can be suspended safely (currently only the immediate sub-step simulation clips).
+        return clip != null && !clip.delayed() && planner.purePhysics(clip, functions);
+    }
+
+    /**
+     * Runs every active pure render-clock simulation clip once for this render evaluation, after
+     * the fixed 60 Hz controller/timeline transaction has prepared inputs. Under
+     * {@link #renderRatePhysics(boolean)}, pure clips always execute at divisor 1 (never gated
+     * by {@link TimelineBudget}'s fixed-step instruction or adaptive ceilings) so motion advances
+     * smoothly on every render frame. First/second-order filters were advanced once to the render
+     * clock time before the pulses; overlays read that state without advancing it. Cues are
+     * impossible in a pure clip by classification. The affected members are resampled and the
+     * candidate pose is remixed before publication.
+     *
+     * @return {@code true} if at least one active pure simulation pass executed and resampled
+     */
+    private boolean renderPhysicsPass(List<CodedPlayback> candidates, CodedPoseMixer candidateMixer, MolangContext context,
+                                      long step, double lifeTime, double deltaTime) {
+        StepTimelineDedup dedup = new StepTimelineDedup();
+        StepTimelineDedup.State dedupState = new StepTimelineDedup.State();
+        context.timelineDedup(dedup);
+        boolean anyPoseChanged = false;
+        for (int index=0; index<candidates.size(); index++) {
+            var member=candidates.get(index);
+            var definition=definitions.get(index);
+            boolean pureCoded = !member.jsonActive && member.contributing && member.clip != null
+                    && member.phase == CodedPlayback.Phase.RUNNING && pureSimulationClip(member.clip);
+            List<PoseAnimationLibrary.Clip> pureJsonClips = List.of();
+            if (member.jsonActive && member.jsonRuntime != null) {
+                var list = new ArrayList<PoseAnimationLibrary.Clip>();
+                for (var weighted : member.jsonRuntime.activeClips()) {
+                    if (weighted.weight()<=0) continue;
+                    var clip=library.clip(weighted.clip().name());
+                    if (pureSimulationClip(clip)) list.add(clip);
+                }
+                pureJsonClips = list;
+            }
+            if (!pureCoded && pureJsonClips.isEmpty()) continue;
+            // Under renderRatePhysics(true), pure simulation clips advance on every render frame
+            // (effective divisor 1) rather than freezing on odd 60 Hz steps under TimelineBudget.
+            // Legacy default mode (renderRatePhysics == false) never enters this pass.
+            context.budget().step();
+            MolangContext.Checkpoint checkpoint=context.checkpoint();
+            dedupState.capture(dedup);
+            try {
+                var local=context.overlayMember(definition.name(),member.contextVariables,member.deferred,lifeTime,deltaTime,member.localTime,member.finished);
+                if (pureCoded) {
+                    planner.recordDivisor(member.clip.name(), true, 1);
+                    long before=local.budget().remainingSteps();
+                    boolean ran=false;
+                    dedup.beginInvocation();
+                    try {
+                        ran=PoseClipTimeline.simulationPass(member.clip, step, local, lifeTime, deltaTime);
+                    } finally {
+                        if (ran) planner.record(member.clip.name(), true, Math.max(0,before-local.budget().remainingSteps()), true);
+                    }
+                }
+                for (var clip: pureJsonClips) {
+                    planner.recordDivisor(clip.name(), true, 1);
+                    long before=local.budget().remainingSteps();
+                    boolean ran=false;
+                    dedup.beginInvocation();
+                    try {
+                        ran=PoseClipTimeline.simulationPass(clip, step, local, lifeTime, deltaTime);
+                    } finally {
+                        if (ran) planner.record(clip.name(), true, Math.max(0,before-local.budget().remainingSteps()), true);
+                    }
+                }
+                member.resampleAfterRenderPhysics(local);
+                anyPoseChanged = true;
+            } catch (MolangException failure) {
+                if (failure.reason()!=MolangException.Reason.STEPS) { member.anchorSource=null; throw failure; }
+                context.restore(checkpoint);
+                dedup.restore(dedupState);
+                throw failure;
+            }
+        }
+        if (anyPoseChanged) candidateMixer.mix(candidates, step, context.budget());
+        return anyPoseChanged;
+    }
     /** Latest immutable charge attribution for this owner. Reset replaces it with the ledger. */
     public synchronized AnimationFrameCost lastCost() { return lastCost; }
     /** Number of frames that had to be committed in a degraded state (clock advanced, old pose held). */
@@ -157,6 +305,7 @@ public final class CodedAnimationCollection {
         degradedStreak++; degradedFrames++;
         if(degradedStreak>=2) recoverySkip=Math.min(60,recoverySkip<=0?1:recoverySkip*2);
         clock=nextClock;
+        // Render physics time is intentionally not updated on a degraded frame: the failed interval is retried next frame.
         var frame=degradedFrame(frameId,advance.totalSteps());
         lastFrame=frame;
         lastCost=frameCost(frameId,advance,totalBefore,budget,meter.snapshot(),true,false,0);
@@ -187,7 +336,7 @@ public final class CodedAnimationCollection {
             context.budget().step();
             var member=candidates.get(index);
             var definition=definitions.get(index);
-            meter.markPure(index, planner.purePhysics(member.clip));
+            meter.markPure(index, planner.purePhysics(member.clip, functions));
             if (step < quarantineUntil[index]) {
                 meter.skip(index);
                 continue;
@@ -331,6 +480,7 @@ public final class CodedAnimationCollection {
     public synchronized void reset() {
         generation=Math.incrementExact(generation);spareMixer=null;clock=new FixedStepClock(maximumCatchUp);members=initial();mixer=new CodedPoseMixer(bind);
         scripts=scope==null?new MolangState():new MolangState(scope.store(),new MolangPhysics());random=seed;sequence=0;lastFrame=null;
+        renderPhysicsTime=0;renderPhysicsLastNanos=0;renderPhysicsStarted=false;renderPhysicsApplied=false;
         java.util.Arrays.fill(quarantineUntil,0);java.util.Arrays.fill(failureBackoff,0);
         degradedStreak=0;recoverySkip=0;degradedFrames=0;controllerFailures=0;planner=new TimelineBudget.Planner();
         lastCost=new AnimationFrameCost(0,generation,0,0,0,0,0,0,0,false,false,0,List.of(),List.of());

@@ -68,6 +68,257 @@ class CodedAnimationCollectionTest {
         assertEquals(MolangException.Reason.CAPACITY,retainedFailure.reason());
         assertDoesNotThrow(()->owner.evaluate(2,33_333_334,new SceneInputs(Map.of()),budget()));
     }
+    @Test void renderRatePhysicsAdvancesFirstOrderOnEveryRenderEvaluationIncludingZeroStepFrames() {
+        var lib=library(obj("sim",obj("loop",true,"animation_length",0.01,
+                "timeline",obj("0","v.total=(v.total??0)+1; v.level=ysm.first_order('r',q.target,0.06);"))));
+        var play=Map.of("sim",CodedControllerCommand.play("sim",CodedLoopMode.LOOP,0,1.0));
+        var legacy=new CodedAnimationCollection(lib,BonePose.identity(1),List.of(CodedControllerDefinition.hostDriven("sim",0)),60,42).renderRatePhysics(false);
+        var render=new CodedAnimationCollection(lib,BonePose.identity(1),List.of(CodedControllerDefinition.hostDriven("sim",0)),60,42).renderRatePhysics(true);
+        assertFalse(legacy.renderRatePhysics());assertTrue(render.renderRatePhysics());
+        // Both begin at t=0 with an empty filter table. The first injected value returns the input
+        // and seeds the filter state (whose internal position starts at 0).
+        CodedPoseFrame oldInitial=legacy.evaluate(0,0,renderInputs(play,10),budget());
+        CodedPoseFrame newInitial=render.evaluate(0,0,renderInputs(play,10),budget());
+        assertEquals(10.0,oldInitial.variables().get("level"));assertEquals(10.0,newInitial.variables().get("level"));
+        long frame=1; double expected=0.0; double previousTarget=0.0;
+        CodedPoseFrame priorRender=newInitial; long priorNanos=0;
+        for(int renderIndex=1;renderIndex<=144;renderIndex++) {
+            long now=Math.round(renderIndex*(1_000_000_000.0/144.0));
+            double target=renderIndex<8?10.0:20.0;
+            var a=legacy.evaluate(frame,now,renderInputs(play,target),budget());
+            var b=render.evaluate(frame,now,renderInputs(play,target),budget());
+            double dt=(now-priorNanos)/1e9;
+            // Advance uses the filter's previous input (valid due to the timeline order), exactly
+            // as MolangPhysics.advance does before the rest of this evaluation supplies a new input.
+            expected += (Math.min(dt,0.06)/0.06)*(previousTarget-expected);
+
+            if(renderIndex%12==0) {
+                assertEquals(expected,b.variables().get("level"),1e-9,"render at "+renderIndex);
+                assertEquals(renderIndex+1,b.variables().get("total"),0.0);
+            }
+            if(renderIndex>=9&&renderIndex<=12) {
+                // These 144Hz frames fall between two 60Hz integer steps: the legacy owner repeats
+                // its previous pose/level while render-rate physics advances smoothly every frame.
+                assertTrue(b.step()==a.step(),"same fixed animation step");
+                assertTrue(b.variables().get("level")>priorRender.variables().get("level"),"render physics at "+renderIndex);
+                assertTrue(b.variables().get("total").doubleValue()>a.variables().get("total").doubleValue(),"authored pass runs on zero-step frames, not only fixed pulses");
+                assertTrue(render.lastEvaluationAppliedRenderPhysics(),"host can skip legacy pose interpolation after a render-rate physics pass");
+                assertFalse(legacy.lastEvaluationAppliedRenderPhysics());
+            }
+            priorRender=b; priorNanos=now; previousTarget=target; frame++;
+        }
+        assertEquals(145.0,priorRender.variables().get("total"));
+    }
+    @Test void renderRatePhysicsRunsSecondOrderFiltersAndResamplesAuthoredBoneTracksPerRenderFrame() {
+        var lib=library(obj("spring",obj("loop",true,"animation_length",0.01,
+                "bones",obj("root",obj("rotation",List.of("v.wobble",0,0),"position",List.of(0,"v.wobble * 0.05",0))),
+                "timeline",obj("0","v.wobble=ysm.second_order('bone_spring',q.target,2,0.8,0);"))));
+        var play=Map.of("spring",CodedControllerCommand.play("spring",CodedLoopMode.LOOP,0,1.0));
+        var legacy=new CodedAnimationCollection(lib,BonePose.identity(1),List.of(CodedControllerDefinition.hostDriven("spring",0)),60,42).renderRatePhysics(false);
+        var render=new CodedAnimationCollection(lib,BonePose.identity(1),List.of(CodedControllerDefinition.hostDriven("spring",0)),60,42).renderRatePhysics(true);
+        legacy.evaluate(0,0,renderInputs(play,15),budget());
+        render.evaluate(0,0,renderInputs(play,15),budget());
+        long frame=1;
+        var prevPose=render.evaluate(frame,1000,renderInputs(play,15),budget());
+        frame++;
+        // 240Hz: frames 2..3 stay between the same two 60Hz integer steps (step 0).
+        for(int r=2;r<=8;r++) {
+            long now=Math.round(r*(1_000_000_000.0/240.0));
+            var oldFrame=legacy.evaluate(frame,now,renderInputs(play,15),budget());
+            var newFrame=render.evaluate(frame,now,renderInputs(play,15),budget());
+            if(r>=3) {
+                assertEquals(oldFrame.step(),newFrame.step());
+                assertTrue(newFrame.variables().get("wobble")>prevPose.variables().get("wobble"),"second-order filter advances during zero-step render frames");
+                assertTrue(newFrame.pose().rotations()[0]!=prevPose.pose().rotations()[0],"bone rotation track must read the updated render variable");
+                assertTrue(newFrame.pose().translations()[1]!=prevPose.pose().translations()[1],"bone position track must read the updated render variable");
+            }
+
+            if(newFrame.step()==oldFrame.step()) assertTrue(render.lastEvaluationAppliedRenderPhysics());
+            prevPose=newFrame; frame++;
+        }
+    }
+    private static SceneInputs renderInputs(Map<String,CodedControllerCommand> play,double target) {
+        return new SceneInputs(Map.of("target",target),MolangBindings.empty(),true,SceneInputs.SyncMode.HOST,Map.of(),play);
+    }
+    @Test void renderRatePhysicsIgnoresTimelineBudgetForHighInstructionPureClips() {
+        TimelineBudget.reset();
+        try {
+            // > 4000 instructions (spread across 40 events to stay under the 128-instruction-per-event cap)
+            // so TimelineBudget.divisorFor() returns >= 2 under the default 4000 budget.
+            Map<String,dev.spm.core.api.ModelDocument.JsonValue> timeline=new java.util.LinkedHashMap<>();
+            List<dev.spm.core.api.ModelDocument.JsonValue> firstEvent=new java.util.ArrayList<>();
+            firstEvent.add(new dev.spm.core.api.ModelDocument.JsonString("v.ticks=(v.ticks??0)+1;"));
+            firstEvent.add(new dev.spm.core.api.ModelDocument.JsonString("v.dt=q.delta_time;"));
+            for(int i=0;i<105;i++) firstEvent.add(new dev.spm.core.api.ModelDocument.JsonString("t.x="+i+";"));
+            firstEvent.add(new dev.spm.core.api.ModelDocument.JsonString("v.level=ysm.first_order('heavy',q.target,0.2);"));
+            timeline.put("0",new dev.spm.core.api.ModelDocument.JsonArray(firstEvent));
+            for(int e=1;e<40;e++) {
+                List<dev.spm.core.api.ModelDocument.JsonValue> batch=new java.util.ArrayList<>();
+                for(int i=0;i<105;i++) batch.add(new dev.spm.core.api.ModelDocument.JsonString("t.x="+(e*105+i)+";"));
+                timeline.put(String.format(java.util.Locale.ROOT,"%.5f",e*0.0002),new dev.spm.core.api.ModelDocument.JsonArray(batch));
+            }
+            var lib=library(obj("heavy",obj("loop",true,"animation_length",0.01,
+                    "bones",obj("root",obj("rotation",List.of("v.level",0,0))),
+                    "timeline",new dev.spm.core.api.ModelDocument.JsonObject(timeline))));
+            var clip=lib.clip("heavy");
+            assertTrue(clip.timelineInstructions()>TimelineBudget.DEFAULT_INSTRUCTIONS_PER_STEP);
+            assertTrue(TimelineBudget.divisorFor(clip.timelineInstructions())>=2);
+            // Also enable adaptive spreading to confirm render-rate pure clips ignore both ceilings.
+            TimelineBudget.adaptiveStepsPerStep(100);
+            var play=Map.of("heavy",CodedControllerCommand.play("heavy",CodedLoopMode.LOOP,0,1.0));
+            var generous=new ScriptBudget(5_000_000L,256,new dev.spm.core.api.CancellationToken());
+            var render=new CodedAnimationCollection(lib,BonePose.identity(1),
+                    List.of(CodedControllerDefinition.hostDriven("heavy",0)),60,42).renderRatePhysics(true);
+            var legacy=new CodedAnimationCollection(lib,BonePose.identity(1),
+                    List.of(CodedControllerDefinition.hostDriven("heavy",0)),60,42).renderRatePhysics(false);
+            var renderPrev=render.evaluate(0,0,renderInputs(play,10),generous);
+            legacy.evaluate(0,0,renderInputs(play,10),new ScriptBudget(5_000_000L,256,new dev.spm.core.api.CancellationToken()));
+            assertFalse(render.lastEvaluationAppliedRenderPhysics());
+            for(int f=1;f<144;f++) {
+                long now=Math.round(f*(1_000_000_000.0/144.0));
+                double target=f<72?25.0:50.0;
+                var frame=render.evaluate(f,now,renderInputs(play,target),new ScriptBudget(5_000_000L,256,new dev.spm.core.api.CancellationToken()));
+                legacy.evaluate(f,now,renderInputs(play,target),new ScriptBudget(5_000_000L,256,new dev.spm.core.api.CancellationToken()));
+                assertTrue(render.lastEvaluationAppliedRenderPhysics(),"frame "+f+" must run render physics");
+                assertFalse(legacy.lastEvaluationAppliedRenderPhysics());
+                assertEquals(f+1.0,frame.variables().get("ticks"),0.0,"frame "+f+" must execute without odd-step freeze");
+                if(f>=2) {
+                    assertTrue(frame.pose().rotations()[0]!=renderPrev.pose().rotations()[0],
+                            "bone rotation must advance on every frame including odd steps: f="+f);
+                }
+                renderPrev=frame;
+            }
+            var usage=render.lastCost().timelines().stream()
+                    .filter(u->u.programId().equals("heavy")).findFirst().orElseThrow();
+            assertTrue(usage.purePhysics());
+            assertEquals(144,usage.executions());
+            assertEquals(0,usage.skipped());
+            assertEquals(1,usage.lastDivisor());
+            var legacyUsage=legacy.lastCost().timelines().stream()
+                    .filter(u->u.programId().equals("heavy")).findFirst().orElseThrow();
+            assertTrue(legacyUsage.lastDivisor()>=2);
+            assertTrue(legacyUsage.skipped()>0);
+        } finally {
+            TimelineBudget.reset();
+        }
+    }
+    @Test void lastEvaluationAppliedRenderPhysicsIsFalseWhenNoPureSimulationRuns() {
+        var lib=library(obj(
+                "nonpure",obj("loop",true,"animation_length",1.0,
+                        "timeline",obj("0","v.np=(v.np??0)+1;")),
+                "pure",obj("loop",true,"animation_length",0.01,
+                        "timeline",obj("0","v.p=(v.p??0)+1; v.lv=ysm.first_order('p',q.target,0.06);"))));
+        var owner=new CodedAnimationCollection(lib,BonePose.identity(1),
+                List.of(CodedControllerDefinition.hostDriven("slot",0)),60,42).renderRatePhysics(true);
+        // Idle (no clip selected)
+        owner.evaluate(0,0,renderInputs(Map.of(),10),budget());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        owner.evaluate(1,7_000_000L,renderInputs(Map.of(),10),budget());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        owner.evaluate(2,17_000_000L,renderInputs(Map.of(),10),budget());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        // Non-pure clip active (both zero-step and step frames)
+        var nonPure=Map.of("slot",CodedControllerCommand.play("nonpure",CodedLoopMode.LOOP,0,1.0));
+        owner.evaluate(3,34_000_000L,renderInputs(nonPure,10),budget());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        owner.evaluate(4,41_000_000L,renderInputs(nonPure,10),budget());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        // Pure clip paused (not contributing)
+        var paused=Map.of("slot",new CodedControllerCommand(CodedPlayDecision.PAUSE,"pure",CodedLoopMode.LOOP,0,1.0,false,false));
+        owner.evaluate(5,51_000_000L,renderInputs(paused,10),budget());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        owner.evaluate(6,58_000_000L,renderInputs(paused,10),budget());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        // Pure clip actively running -> true
+        var active=Map.of("slot",CodedControllerCommand.play("pure",CodedLoopMode.LOOP,0,1.0));
+        owner.evaluate(7,68_000_000L,renderInputs(active,10),budget());
+        assertTrue(owner.lastEvaluationAppliedRenderPhysics());
+        owner.evaluate(8,75_000_000L,renderInputs(active,10),budget());
+        assertTrue(owner.lastEvaluationAppliedRenderPhysics());
+    }
+    @Test void renderPhysicsClockResetsCleanlyAndDegradedFrameDoesNotAdvanceTime() {
+        var lib=library(obj("sim",obj("loop",true,"animation_length",0.01,
+                "timeline",obj("0","v.ticks=(v.ticks??0)+1; v.dt=q.delta_time; v.lv=ysm.first_order('d',q.target,0.06);"))));
+        var play=Map.of("sim",CodedControllerCommand.play("sim",CodedLoopMode.LOOP,0,1.0));
+        var owner=new CodedAnimationCollection(lib,BonePose.identity(1),
+                List.of(CodedControllerDefinition.hostDriven("sim",0)),60,42).renderRatePhysics(true);
+        var f0=owner.evaluate(0,0,renderInputs(play,10),budget());
+        assertEquals(1.0,f0.variables().get("ticks"));
+        // Tiny budget exhausts STEPS so frame 1 commits degraded and must NOT advance renderPhysicsTime.
+        var tiny=new ScriptBudget(3,64,new dev.spm.core.api.CancellationToken());
+        var degraded=owner.evaluate(1,10_000_000L,renderInputs(play,20),tiny);
+        assertTrue(owner.lastCost().degraded());
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        assertEquals(1.0,degraded.variables().get("ticks"));
+        // Frame 2 at 25ms must observe the full accumulated 0.025s interval from t=0.
+        var recovered=owner.evaluate(2,25_000_000L,renderInputs(play,20),budget());
+        assertFalse(owner.lastCost().degraded());
+        assertTrue(owner.lastEvaluationAppliedRenderPhysics());
+        assertEquals(2.0,recovered.variables().get("ticks"));
+        assertEquals(0.025,recovered.variables().get("dt"),1e-9);
+        // Reset clears render physics clock so timestamps can restart cleanly at 0.
+        owner.reset();
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        var afterReset=owner.evaluate(0,0,renderInputs(play,10),budget());
+        assertEquals(f0.generation()+1,afterReset.generation());
+        assertEquals(1.0,afterReset.variables().get("ticks"));
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        var afterResetNext=owner.evaluate(1,8_000_000L,renderInputs(play,20),budget());
+        assertTrue(owner.lastEvaluationAppliedRenderPhysics());
+        assertEquals(2.0,afterResetNext.variables().get("ticks"));
+        assertEquals(0.008,afterResetNext.variables().get("dt"),1e-9);
+    }
+    @Test void renderRatePhysicsJsonControllerExecutesPureClipOncePerRenderFrame() {
+        var lib=library(obj("jsim",obj("loop",true,"animation_length",0.01,
+                "bones",obj("root",obj("rotation",List.of("v.wobble",0,0))),
+                "timeline",obj("0","v.ticks=(v.ticks??0)+1; v.wobble=ysm.first_order('j',q.target,0.06);"))));
+        // Duplicate clip listing in the same state verifies dedup prevents double execution & double counting.
+        var json=obj("animation_controllers",obj("jc",obj(
+                "initial_state","run",
+                "states",obj("run",obj("animations",List.of("jsim","jsim"))))));
+        var graph=PoseControllerDefinition.decode(json,"jc",lib,budget());
+        var owner=new CodedAnimationCollection(lib,BonePose.identity(1),
+                List.of(CodedControllerDefinition.hostDriven("jc",0,false,graph)),60,42).renderRatePhysics(true);
+        var prev=owner.evaluate(0,0,renderInputs(Map.of(),10),budget());
+        assertEquals(1.0,prev.variables().get("ticks"));
+        assertFalse(owner.lastEvaluationAppliedRenderPhysics());
+        for(int f=1;f<144;f++) {
+            long now=Math.round(f*(1_000_000_000.0/144.0));
+            double target=f<72?30.0:60.0;
+            var frame=owner.evaluate(f,now,renderInputs(Map.of(),target),budget());
+            assertTrue(owner.lastEvaluationAppliedRenderPhysics(),"json frame "+f);
+            assertEquals(f+1.0,frame.variables().get("ticks"),0.0,"json frame "+f+" must execute exactly once");
+            if(f>=2) {
+                assertTrue(frame.pose().rotations()[0]!=prev.pose().rotations()[0],"json pose advances at frame "+f);
+            }
+            prev=frame;
+        }
+        var usage=owner.lastCost().timelines().stream()
+                .filter(u->u.programId().equals("jsim")).findFirst().orElseThrow();
+        assertTrue(usage.purePhysics());
+        assertEquals(144,usage.executions());
+        assertEquals(0,usage.skipped());
+        assertEquals(1,usage.lastDivisor());
+    }
+    @Test void renderRatePhysicsPureClipWithAuthorFunctionIsNotPoisonedByFrameMeter() {
+        var fns=Map.of("step_fn",MolangProgram.compile("return args[0]+1;"));
+        var lib=library(obj("fsim",obj("loop",true,"animation_length",0.01,
+                "timeline",obj("0","v.ticks=fn.step_fn(v.ticks??0); v.lv=ysm.first_order('fn',q.target,0.06);"))));
+        var play=Map.of("fsim",CodedControllerCommand.play("fsim",CodedLoopMode.LOOP,0,1.0));
+        var owner=new CodedAnimationCollection(lib,BonePose.identity(1),
+                List.of(CodedControllerDefinition.hostDriven("fsim",0)),60,42,fns,MolangHooks.empty()).renderRatePhysics(true);
+        var f0=owner.evaluate(0,0,renderInputs(play,10),budget());
+        assertEquals(1.0,f0.variables().get("ticks"));
+        var f1=owner.evaluate(1,7_000_000L,renderInputs(play,20),budget());
+        assertTrue(owner.lastEvaluationAppliedRenderPhysics());
+        assertEquals(2.0,f1.variables().get("ticks"));
+        var usage=owner.lastCost().timelines().stream()
+                .filter(u->u.programId().equals("fsim")).findFirst().orElseThrow();
+        assertTrue(usage.purePhysics());
+        assertEquals(2,usage.executions());
+        assertEquals(0,usage.skipped());
+        assertEquals(1,usage.lastDivisor());
+    }
     private static PoseAnimationLibrary clips() {
         return library(obj("a",obj("loop",true,"animation_length",1,"bones",obj("root",obj("position",List.of(0,16,0)))),
                 "b",obj("loop",true,"animation_length",1,"bones",obj("root",obj("position",List.of(0,32,0))))));

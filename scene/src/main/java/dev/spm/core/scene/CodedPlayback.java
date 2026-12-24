@@ -221,13 +221,23 @@ final class CodedPlayback implements CodedControl {
                 boolean pure=planner!=null && planner.purePhysics(clip,context.functions());
                 long measuredBefore=context.budget().remainingSteps();
                 boolean measuredExecuted=false;
+                boolean externallyDriven=false;
                 try {
                 double duration=clip.duration();
                 long before=previousRunning>duration?(long)Math.ceil(previousRunning/duration)-1:0;
                 long after=running>duration?(long)Math.ceil(running/duration)-1:0;
                 if(after-before>4096)throw new MolangException(MolangException.Reason.CAPACITY,"Too many coded playback cycles");
                 double stepDelta=running-previousRunning;
-                if(!initial && duration<(1.0/60.0) && stepDelta<=(1.0/60.0)+1e-9 && after>before) {
+                if(context.physicsExternallyDriven() && pure && phase==Phase.RUNNING) {
+                    // Render-rate owners execute this statically pure simulation once per render
+                    // evaluation in CodedAnimationCollection.renderPhysicsPass. Keep bone tracks
+                    // and the integer phase on the fixed step, but never integrate here or record
+                    // a bogus legacy skip.
+                    externallyDriven=true;
+                    localTime=running-after*duration;
+                    context.resetAnimationContext();
+                    context.budget().step();
+                } else if(!initial && duration<(1.0/60.0) && stepDelta<=(1.0/60.0)+1e-9 && after>before) {
                     // Sub-frame-period looping clips (e.g. 0.01s Blockbench physics ticks) fire once per 60Hz step,
                     // matching legacy YSM instead of bursting 1-2x per step with zero-delta duplicate passes.
                     int instructions=clip.timelineInstructions();
@@ -264,7 +274,7 @@ final class CodedPlayback implements CodedControl {
                 }
                 localTime=running-after*duration;
                 } finally {
-                    if(planner!=null) planner.record(clip.name(),pure,measuredBefore-context.budget().remainingSteps(),measuredExecuted);
+                    if(planner!=null && !externallyDriven) planner.record(clip.name(),pure,measuredBefore-context.budget().remainingSteps(),measuredExecuted);
                 }
             } else {
                 localTime=Math.min(running,clip.duration());
@@ -286,6 +296,26 @@ final class CodedPlayback implements CodedControl {
             mask=library.emptyMask();
         }
         contributing=decision!=CodedPlayDecision.PAUSE;changed=false;
+    }
+    /**
+     * Re-evaluates only authored bone tracks after the render-clock pure simulation pass updated
+     * variables. Controller transitions, clip time and timeline events are not re-run.
+     */
+    void resampleAfterRenderPhysics(MolangContext context) {
+        if (jsonRuntime != null && jsonActive) {
+            jsonRuntime.resampleAfterRenderPhysics(pulseStep, context);
+            sparse=jsonRuntime.pose();
+            mask=library.emptyMask();
+            contributing=sparse!=null && sparse.count()>0;
+            return;
+        }
+        if (clip != null && !jsonActive && phase==Phase.RUNNING) {
+            MolangContext sampleCtx=context.overlayAnimTime(localTime);
+            sparse=library.sampleSparse(clip,localTime,sampleCtx,true);
+            mask=library.emptyMask();
+            // contributing already reflects the controller decision (true even for a bone-less
+            // simulation clip; false when paused). Sampling must not turn a paused clip on.
+        }
     }
     private static void blendInPlace(float[] fr,float[] fp,float[] fs,float[] r,float[] p,float[] s,int boneCount,double progress,boolean immediateScale,ScriptBudget budget) {
         // Bone-count-proportional engine work is a bounded loop over a hard-capped skeleton, not

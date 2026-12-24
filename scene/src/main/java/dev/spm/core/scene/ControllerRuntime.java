@@ -72,6 +72,7 @@ final class ControllerRuntime<P> {
     }
     double timeAt(long step) { return (step - enteredStep) / 60.0; }
     P pose() { return pose; }
+    List<WeightedClip> activeClips() { return active; }
     MolangContext contextAt(MolangContext context, long step) {
         double elapsed = timeAt(step);
         boolean any = false;
@@ -85,6 +86,15 @@ final class ControllerRuntime<P> {
             all &= finished;
         }
         return context.overlayControllerState(elapsed, any || !applied, all);
+    }
+    /**
+     * Re-samples the current controller state at the stored state time after a render-rate pure
+     * physics pass modified variables used by animation keyframe expressions. Does not tick
+     * transitions/weights, run scripts or emit effects.
+     */
+    void resampleAfterRenderPhysics(long step, MolangContext context) {
+        if (state == null || active.isEmpty()) return;
+        sample(step, context);
     }
     void initialize(MolangContext context, List<EffectTimeline.Pending> effects) {
         initialize(0, context, effects);
