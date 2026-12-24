@@ -407,36 +407,43 @@ public final class PoseAnimationLibrary {
             double[] sa = new double[3], sb = new double[3], sp0 = new double[3], sp3 = new double[3], out = new double[3];
             double radWeight = weight * (Math.PI / 180.0);
             double posWeight = weight / 16.0;
-            for (BoneTracks bone:clip.bones) {
-                context.budget().step();
-                int offset=bone.index*3;
-                int prevScope = context.boneScope();
-                context.boneScope(bone.index);
-                try {
-                    if (bone.rotation!=null) {
-                        bone.rotation.valueInto(localTime,context,sa,sb,sp0,sp3,out);
-                        rotations[offset]=representable(rotations[offset]-out[0]*radWeight);
-                        rotations[offset+1]=representable(rotations[offset+1]-out[1]*radWeight);
-                        rotations[offset+2]=representable(rotations[offset+2]+out[2]*radWeight);
-                        driven[offset]=true;
+            ScriptBudget budget = context.budget();
+            int[] depth = budget.depthState();
+            budget.beginLease(depth);
+            try {
+                for (BoneTracks bone:clip.bones) {
+                    budget.step();
+                    int offset=bone.index*3;
+                    int prevScope = context.boneScope();
+                    context.boneScope(bone.index);
+                    try {
+                        if (bone.rotation!=null) {
+                            bone.rotation.valueInto(localTime,context,sa,sb,sp0,sp3,out);
+                            rotations[offset]=representable(rotations[offset]-out[0]*radWeight);
+                            rotations[offset+1]=representable(rotations[offset+1]-out[1]*radWeight);
+                            rotations[offset+2]=representable(rotations[offset+2]+out[2]*radWeight);
+                            driven[offset]=true;
+                        }
+                        if (bone.position!=null) {
+                            bone.position.valueInto(localTime,context,sa,sb,sp0,sp3,out);
+                            positions[offset]=representable(positions[offset]-out[0]*posWeight);
+                            positions[offset+1]=representable(positions[offset+1]+out[1]*posWeight);
+                            positions[offset+2]=representable(positions[offset+2]+out[2]*posWeight);
+                            driven[offset+1]=true;
+                        }
+                        if (bone.scale!=null) {
+                            bone.scale.valueInto(localTime,context,sa,sb,sp0,sp3,out);
+                            scales[offset]=representable(scales[offset]*(1+(out[0]-1)*weight));
+                            scales[offset+1]=representable(scales[offset+1]*(1+(out[1]-1)*weight));
+                            scales[offset+2]=representable(scales[offset+2]*(1+(out[2]-1)*weight));
+                            driven[offset+2]=true;
+                        }
+                    } finally {
+                        context.boneScope(prevScope);
                     }
-                    if (bone.position!=null) {
-                        bone.position.valueInto(localTime,context,sa,sb,sp0,sp3,out);
-                        positions[offset]=representable(positions[offset]-out[0]*posWeight);
-                        positions[offset+1]=representable(positions[offset+1]+out[1]*posWeight);
-                        positions[offset+2]=representable(positions[offset+2]+out[2]*posWeight);
-                        driven[offset+1]=true;
-                    }
-                    if (bone.scale!=null) {
-                        bone.scale.valueInto(localTime,context,sa,sb,sp0,sp3,out);
-                        scales[offset]=representable(scales[offset]*(1+(out[0]-1)*weight));
-                        scales[offset+1]=representable(scales[offset+1]*(1+(out[1]-1)*weight));
-                        scales[offset+2]=representable(scales[offset+2]*(1+(out[2]-1)*weight));
-                        driven[offset+2]=true;
-                    }
-                } finally {
-                    context.boneScope(prevScope);
                 }
+            } finally {
+                budget.endLease(depth);
             }
         }
         return new Sample(rotations,positions,scales,driven);

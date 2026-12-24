@@ -136,6 +136,10 @@ public final class ScriptBudget {
             if (unused > 0) {
                 current[LEASE_SLOT] = 0;
                 remaining.addAndGet(unused);
+                if (current[QUOTA_STATE_SLOT] == 1) {
+                    long restored = (long) current[QUOTA_REMAINING_SLOT] + unused;
+                    current[QUOTA_REMAINING_SLOT] = (int) Math.min(Integer.MAX_VALUE, restored);
+                }
             }
         }
     }
