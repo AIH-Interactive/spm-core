@@ -161,15 +161,17 @@ public final class ScriptBudget {
         cancellation.check();
         while (true) {
             long before = remaining.get();
-            if (before == 0L) throw new MolangException(MolangException.Reason.STEPS, "Script step budget exhausted");
-            long chunk = before >= LARGE_BUDGET_THRESHOLD ? LEASE_CHUNK_LARGE : LEASE_CHUNK;
             if (current[QUOTA_STATE_SLOT] == 1) {
                 int quota = current[QUOTA_REMAINING_SLOT];
-                if (quota <= 0) {
+                if (quota <= 0 && quota <= before) {
                     current[QUOTA_STATE_SLOT] = 2;
                     throw new MolangException(MolangException.Reason.STEPS, "Program step budget exhausted");
                 }
-                chunk = Math.min(chunk, quota);
+            }
+            if (before == 0L) throw new MolangException(MolangException.Reason.STEPS, "Script step budget exhausted");
+            long chunk = before >= LARGE_BUDGET_THRESHOLD ? LEASE_CHUNK_LARGE : LEASE_CHUNK;
+            if (current[QUOTA_STATE_SLOT] == 1) {
+                chunk = Math.min(chunk, current[QUOTA_REMAINING_SLOT]);
             }
             int take = (int) Math.min(before, chunk);
             if (remaining.compareAndSet(before, before - take)) {
@@ -191,6 +193,14 @@ public final class ScriptBudget {
         if (current[LEASE_NESTING_SLOT] > 0) {
             while (true) {
                 long before = remaining.get();
+                if (current[QUOTA_STATE_SLOT] == 1) {
+                    int quota = current[QUOTA_REMAINING_SLOT];
+                    if (quota < deficit && quota <= before) {
+                        current[QUOTA_REMAINING_SLOT] = 0;
+                        current[QUOTA_STATE_SLOT] = 2;
+                        throw new MolangException(MolangException.Reason.STEPS, "Program step budget exhausted");
+                    }
+                }
                 if (before < deficit) {
                     if (remaining.compareAndSet(before, 0L)) {
                         current[LEASE_SLOT] = 0;
@@ -201,13 +211,7 @@ public final class ScriptBudget {
                 long chunk = before >= LARGE_BUDGET_THRESHOLD ? LEASE_CHUNK_LARGE : LEASE_CHUNK;
                 long requested = Math.max(deficit, chunk);
                 if (current[QUOTA_STATE_SLOT] == 1) {
-                    int quota = current[QUOTA_REMAINING_SLOT];
-                    if (quota < deficit) {
-                        current[QUOTA_REMAINING_SLOT] = 0;
-                        current[QUOTA_STATE_SLOT] = 2;
-                        throw new MolangException(MolangException.Reason.STEPS, "Program step budget exhausted");
-                    }
-                    requested = Math.min(requested, quota);
+                    requested = Math.min(requested, current[QUOTA_REMAINING_SLOT]);
                 }
                 long take = Math.min(before, requested);
                 if (remaining.compareAndSet(before, before - take)) {

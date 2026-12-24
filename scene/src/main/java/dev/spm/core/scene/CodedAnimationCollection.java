@@ -425,7 +425,7 @@ public final class CodedAnimationCollection {
         long remaining=budget.remainingSteps();
         long maximum=budget.maximumSteps();
         if (remaining<=1) return 1;
-        if (maximum<16384) return remaining;
+        if (maximum<16384) return Math.max(1,remaining-Math.min(remaining/2,16L));
         long limit=Math.max(8192,maximum/2);
         long reserve=Math.min(remaining/2,1024L*Math.max(0,remainingAfter));
         return Math.max(1,Math.min(limit,remaining-reserve));
