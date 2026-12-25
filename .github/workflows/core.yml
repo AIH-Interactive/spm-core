@@ -126,6 +126,7 @@ jobs:
             native_target: aarch64-pc-windows-msvc
           - label: native-25-macos-arm64
             runner: macos-15
+            distribution: zulu
             java: '25'
             java_arch: aarch64
             native_target: aarch64-apple-darwin
