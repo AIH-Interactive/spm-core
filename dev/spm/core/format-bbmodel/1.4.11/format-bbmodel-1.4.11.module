@@ -1,0 +1,139 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-bbmodel",
+    "version": "1.4.11",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.11"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.11"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.11.jar",
+          "url": "format-bbmodel-1.4.11.jar",
+          "size": 83453,
+          "sha512": "a5ac4a6e924bf64e28889bddb14351d53de667be62db78c00a62ec6ba3a8d93868f4e435845ee92fb74eb02ea76919469069686a33c467b4d7b29468fb9fa09d",
+          "sha256": "adf3fea9d371a7663563a2941868383d7592aad764bd1b2ff53a463cf716edb5",
+          "sha1": "6b5ee112eee9cc5c4233455caf9eb0728117d33c",
+          "md5": "59abbc255caf0240a5bc47cd5ef2b982"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.4.11"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.11"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.11"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.11.jar",
+          "url": "format-bbmodel-1.4.11.jar",
+          "size": 83453,
+          "sha512": "a5ac4a6e924bf64e28889bddb14351d53de667be62db78c00a62ec6ba3a8d93868f4e435845ee92fb74eb02ea76919469069686a33c467b4d7b29468fb9fa09d",
+          "sha256": "adf3fea9d371a7663563a2941868383d7592aad764bd1b2ff53a463cf716edb5",
+          "sha1": "6b5ee112eee9cc5c4233455caf9eb0728117d33c",
+          "md5": "59abbc255caf0240a5bc47cd5ef2b982"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.11-sources.jar",
+          "url": "format-bbmodel-1.4.11-sources.jar",
+          "size": 31480,
+          "sha512": "54554606307ba7f628bee2fd0a4ba4178abdbe1f4ac7f66f07e07049fe664262670a4f4ad1991e6db224e8cedc6ed52b1dd9ce8819443ea0d393e13a2dcba07a",
+          "sha256": "ddb45856ede98782246ce5ce1f5b1df3af2f1d93e24ca2d40f3d30d1ffcc2a4f",
+          "sha1": "39ac0ed830b836be170e29c5a9bfd68f3299f8c8",
+          "md5": "257722cbbbb13887bc3ebb9a9bde58d0"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-bbmodel-1.4.11-javadoc.jar",
+          "url": "format-bbmodel-1.4.11-javadoc.jar",
+          "size": 4239429,
+          "sha512": "5f1baff1c5a159da5e6596c26be0a725563ce522d68eae87c913718e51457b0c748e4660522eca706238359500bc4f8a168283e1c21c32f4209211efb4fea717",
+          "sha256": "cd4909174d23ab6c6f853c05dd2dd34904afa1c3943a7c3e106c9e6e357190a7",
+          "sha1": "c3190ee95c60f3f0430ff9b97b238576d3eb9d50",
+          "md5": "1fb85ba71c00b373a25eed3b57765267"
+        }
+      ]
+    }
+  ]
+}

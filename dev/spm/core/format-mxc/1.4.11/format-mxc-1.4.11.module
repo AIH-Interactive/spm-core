@@ -1,0 +1,139 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "format-mxc",
+    "version": "1.4.11",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.11"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-mxc-1.4.11.jar",
+          "url": "format-mxc-1.4.11.jar",
+          "size": 134520,
+          "sha512": "97c8c5e58d94657ba2d32628dad91f7bf17d0e77a4af018443d8ff32404d84b5b593d01478d97f01c1eff8e33c4d3c78d08318a29b796cad56ed3fafe33c6e38",
+          "sha256": "cf3666b52e011b991dbdb35ab392978956cfe34cb7bc273c86a2f8ec563f101a",
+          "sha1": "49202bda351ea67b5a7c2a672591d13a748770fe",
+          "md5": "029316a8e7c3609753366d81bb7436f5"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "codec",
+          "version": {
+            "requires": "1.4.11"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "format-common",
+          "version": {
+            "requires": "1.4.11"
+          }
+        },
+        {
+          "group": "io.airlift",
+          "module": "aircompressor",
+          "version": {
+            "requires": "0.27"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.11"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "format-mxc-1.4.11.jar",
+          "url": "format-mxc-1.4.11.jar",
+          "size": 134520,
+          "sha512": "97c8c5e58d94657ba2d32628dad91f7bf17d0e77a4af018443d8ff32404d84b5b593d01478d97f01c1eff8e33c4d3c78d08318a29b796cad56ed3fafe33c6e38",
+          "sha256": "cf3666b52e011b991dbdb35ab392978956cfe34cb7bc273c86a2f8ec563f101a",
+          "sha1": "49202bda351ea67b5a7c2a672591d13a748770fe",
+          "md5": "029316a8e7c3609753366d81bb7436f5"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-mxc-1.4.11-sources.jar",
+          "url": "format-mxc-1.4.11-sources.jar",
+          "size": 34851,
+          "sha512": "d0c10ca7a954daf30ab50b14baf0ce0b6a6ed9da46c439b0acd2bb03ce0bb00e8947bb929d79b958a1f9e0979505641a3e464799fcbb57a2e1fc9bc19808a5cc",
+          "sha256": "63baf7a5f92c2de0601e561a3ee573d502687a0f6706e37f8202d7637d244cd4",
+          "sha1": "b9cb7f1f5007bdcce2ea20c14355b965c20b672d",
+          "md5": "5c655d6f36e65a6e5a4846dca17fa805"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "format-mxc-1.4.11-javadoc.jar",
+          "url": "format-mxc-1.4.11-javadoc.jar",
+          "size": 4384277,
+          "sha512": "cdd895b2db63ff1e7dcd07cba10e84aa86635242f6efbdff924174508c6cd10cbc23ad66cc52ae8467acdb3b610b876442426b7be65603c2863f79b776083aac",
+          "sha256": "c96262927c1e86df2df4478de00994952927ff15fc9cd99d384185480c6b4ef1",
+          "sha1": "230fb642ac1ab9752d76e3dcc269a04d5548c134",
+          "md5": "7ff017f2781fb4c466151c785c937414"
+        }
+      ]
+    }
+  ]
+}

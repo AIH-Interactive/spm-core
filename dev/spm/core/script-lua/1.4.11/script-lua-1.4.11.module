@@ -1,0 +1,132 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.spm.core",
+    "module": "script-lua",
+    "version": "1.4.11",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.11"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.11"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "script-lua-1.4.11.jar",
+          "url": "script-lua-1.4.11.jar",
+          "size": 134954,
+          "sha512": "e4816133cbda2e13c6efb80a7ff56d14bc7a94ba144d37bab72527e5d8c6e11dcc1232a324234d2db8531a4a8ed2c71a0c1a1e490922eeaf5656e5682eba2192",
+          "sha256": "07fb66f15842e4f7da9eadd4c3731c3330daa1043ba5abb8809008992ec3c198",
+          "sha1": "68b3c686120790ef5e613c1ef5974a8316478123",
+          "md5": "bd397770b7c72b994ece843e57c1df6d"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "dev.spm.core",
+          "module": "api",
+          "version": {
+            "requires": "1.4.11"
+          }
+        },
+        {
+          "group": "dev.spm.core",
+          "module": "scene",
+          "version": {
+            "requires": "1.4.11"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "script-lua-1.4.11.jar",
+          "url": "script-lua-1.4.11.jar",
+          "size": 134954,
+          "sha512": "e4816133cbda2e13c6efb80a7ff56d14bc7a94ba144d37bab72527e5d8c6e11dcc1232a324234d2db8531a4a8ed2c71a0c1a1e490922eeaf5656e5682eba2192",
+          "sha256": "07fb66f15842e4f7da9eadd4c3731c3330daa1043ba5abb8809008992ec3c198",
+          "sha1": "68b3c686120790ef5e613c1ef5974a8316478123",
+          "md5": "bd397770b7c72b994ece843e57c1df6d"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "script-lua-1.4.11-sources.jar",
+          "url": "script-lua-1.4.11-sources.jar",
+          "size": 35771,
+          "sha512": "41b3d920c73d285fd0681a71569e3965f56d45a17812824ca3d126c9017b0bce49c1091f30e6cb4367827bbc241aec5b052be2eff042f65af8b7a73a3ac8bc88",
+          "sha256": "1112a467d86a5fe27d7f7f5b00d806b4797e7dfcefea58349311d2c6b11f3f50",
+          "sha1": "aa2630f57a1093ef366648c5a08cea52b04c6ec5",
+          "md5": "ce7d8b63f488ef788a06c94bc7c4b5ca"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "script-lua-1.4.11-javadoc.jar",
+          "url": "script-lua-1.4.11-javadoc.jar",
+          "size": 4206356,
+          "sha512": "74bea3d1c612f61f0104fd6f53c8dad2fdce11c8582bf95453d5241f4139877639174170a18f0dad9fe6e822b23c5059f6b22b8d9052d9323e7cfcdd253eb932",
+          "sha256": "3b0896aad535277cae54ed790e30cd4f85efc62b910974a2e262bec4dd7ec554",
+          "sha1": "0af6774fee2f003e1f8cc6ca026b4ce70c03df8c",
+          "md5": "09a7e99369f79151bb3a9606855bf872"
+        }
+      ]
+    }
+  ]
+}
