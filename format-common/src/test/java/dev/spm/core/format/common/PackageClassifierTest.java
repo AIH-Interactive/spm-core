@@ -58,6 +58,11 @@ final class PackageClassifierTest {
                 PackageClassifier.classify(keys("avatar.json", "a.bbmodel", "b.bbmodel", "skin.png")));
         assertEquals(ModelSourceKind.YSM_MANIFEST,
                 PackageClassifier.classify(keys("ysm.json", "main.json", "arm.json")));
+        // CPM archives containing auxiliary .geo.json or .bbmodel backups defer to FormatHint.AUTO.
+        assertEquals(ModelSourceKind.UNKNOWN,
+                PackageClassifier.classify(keys("model.json", "main_model.geo.json", "skin.png")));
+        assertEquals(ModelSourceKind.UNKNOWN,
+                PackageClassifier.classify(keys("pack/model.json", "pack/backup.bbmodel", "pack/skin.png")));
     }
 
     @Test void aSingleWrapperDirectoryIsStripped() throws IOException {

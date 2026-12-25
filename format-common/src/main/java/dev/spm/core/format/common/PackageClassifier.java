@@ -170,6 +170,7 @@ public final class PackageClassifier {
         boolean ysmLegacy = has(names, "main.json") && has(names, "arm.json");
         boolean avatarJson = has(names, "avatar.json");
         boolean avatarNbt = has(names, "avatar.nbt");
+        boolean cpmModel = has(names, "model.json");
         boolean bbmodel = false, bedrock = false, gltf = false, wire = false;
         for (String name : names) {
             String lower = name.toLowerCase(Locale.ROOT);
@@ -184,6 +185,9 @@ public final class PackageClassifier {
         if (ysmLegacy) return ModelSourceKind.YSM_LEGACY_ARCHIVE;
         if (avatarJson) return ModelSourceKind.FIGURA_AVATAR;
         if (avatarNbt) return ModelSourceKind.FIGURA_NBT;
+        // CPM packages ship model.json alongside optional *.geo.json / *.bbmodel backups.
+        // Route them to FormatHint.AUTO so CpmArchiveAdapter inspects model.json first.
+        if (cpmModel) return ModelSourceKind.UNKNOWN;
         if (bbmodel) {
             boolean bare = names.size() == 1 && names.iterator().next().toLowerCase(Locale.ROOT).endsWith(".bbmodel");
             return bare ? ModelSourceKind.BBMODEL_PROJECT : ModelSourceKind.BBMODEL_PACK;

@@ -274,4 +274,29 @@ class LegacyAnimationTest {
         }
         assertEquals(0,budget.used());
     }
+
+    @Test void boneAndAnchorChannelReferencesEvaluateInOrder() throws Exception {
+        byte[] data="""
+            {"modelId":"refs","textureSize":[16,16],
+             "bones":[
+              {"id":"armLeft","parent":"left_arm","position":[2,0,0],"rotation":[15,0,0],"scale":[1.5,1,1],
+               "boxes":[{"coordinates":[0,0,0,1,1,1],"textureOffset":[0,0]}]},
+              {"id":"glove","parent":"left_arm","position":["armLeft.tx",0,0],"rotation":["left_arm.ry",0,0],
+               "boxes":[{"coordinates":[0,0,0,1,1,1],"textureOffset":[0,0]}]}
+             ]}
+            """.getBytes(StandardCharsets.UTF_8);
+        var source=new ModelSource("refs",new ResourceKey("model.json"),k->new ByteArrayInputStream(data));
+        var budget=new ResourceBudget(1<<20);
+        var token=new CancellationToken();
+        try (var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,token));
+             var session=new LegacySession(result.models().get(0).asset(),budget)) {
+            var inputs=Map.of("anchor.left_arm.rotation.y",-Math.toRadians(30));
+            var pose=session.sample(0,0,inputs,token);
+            int glove=result.models().get(0).asset().document().skeleton().names().indexOf("glove");
+            assertEquals(Math.toRadians(-30),pose.rotationAt(glove,1),1e-5);
+            assertEquals(2f/16*Math.cos(Math.toRadians(-30)),pose.translationAt(glove,0),1e-5);
+        }
+        assertEquals(0,budget.used());
+    }
 }

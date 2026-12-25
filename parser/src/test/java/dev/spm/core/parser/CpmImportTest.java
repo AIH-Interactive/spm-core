@@ -42,9 +42,44 @@ final class CpmImportTest {
             var doc=result.models().get(0).asset().document();
             int host=doc.skeleton().parent(0);
             assertEquals(2,host);
-            assertEquals(-6f/16,doc.skeleton().pivot(host,0));
+            assertEquals(6f/16,doc.skeleton().pivot(host,0));
             assertTrue(dev.spm.core.format.cpm.CpmDefinition.from(doc).rightArm().contains(1));
         }
+    }
+
+    @Test void impliedLimbAnchorsMatchBedrockChildPivotSide() throws Exception {
+        String geo = """
+            {"format_version":"1.16.5","minecraft:geometry":[{"description":{"identifier":"geometry.limbs",
+            "texture_width":32,"texture_height":32},"bones":[
+            {"name":"left_arm_c","pivot":[3,17.5,0],"cubes":[{"origin":[2,8.5,-1],"size":[2,9,2],"uv":[0,0]}]},
+            {"name":"right_arm_c","pivot":[-3,17.5,0],"cubes":[{"origin":[-4,8.5,-1],"size":[2,9,2],"uv":[0,0]}]},
+            {"name":"left_leg_c","pivot":[2,9,0],"cubes":[{"origin":[1,0,-1],"size":[2,9,2],"uv":[0,0]}]},
+            {"name":"right_leg_c","pivot":[-2,9,0],"cubes":[{"origin":[-3,0,-1],"size":[2,9,2],"uv":[0,0]}]}
+            ]}]}
+            """;
+        String manifest = """
+            {"parts":[{"name":"limbs.json"}],"skeleton":{"type":"biped","param":{
+            "arm_interval":6,"arm_pivot_height":17.5,"leg_interval":4,"leg_length":9}}}
+            """;
+        var source = new ModelSource("limbs",new ResourceKey("pack/model.json"),key -> switch (key.path()) {
+            case "pack/model.json" -> new ByteArrayInputStream(manifest.getBytes(StandardCharsets.UTF_8));
+            case "pack/limbs.json" -> new ByteArrayInputStream(geo.getBytes(StandardCharsets.UTF_8));
+            default -> throw new FileNotFoundException(key.path());
+        });
+        try(var result=new SpmModelParser().importModel(new ImportRequest(source,FormatHint.AUTO,
+                DecodePolicy.conservative(),budget,new CancellationToken()))) {
+            var rig=result.models().get(0).asset().document().skeleton();
+            for (String limb : List.of("left_arm","right_arm","left_leg","right_leg")) {
+                int child=rig.names().indexOf(limb+"_c");
+                int anchor=rig.parent(child);
+                assertTrue(anchor>=0,limb+" anchor missing");
+                assertEquals(limb,rig.names().get(anchor));
+                assertEquals(rig.pivot(child,0),rig.pivot(anchor,0),1e-6f,limb+" X pivot must match child");
+                assertEquals(rig.pivot(child,1),rig.pivot(anchor,1),1e-6f,limb+" Y pivot must match child");
+                assertEquals(rig.pivot(child,2),rig.pivot(anchor,2),1e-6f,limb+" Z pivot must match child");
+            }
+        }
+        assertEquals(0,budget.used());
     }
 
     @Test void commentsAliasesAndLastMemberAreScopedToCpm() throws Exception {

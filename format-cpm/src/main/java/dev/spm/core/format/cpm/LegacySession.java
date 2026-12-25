@@ -179,37 +179,57 @@ public final class LegacySession implements AutoCloseable {
         float[] r=new float[n*3],t=new float[n*3],s=new float[n*3];
         int[] glow=new int[n],colors=new int[n];
         boolean[] hidden=new boolean[n];
-        for (int i=0;i<n;i++) {
+        // Pass 1: evaluate anchor & scale-wrapper bones so every bone expression can read anchor.*.
+        for (int i=bones.size();i<n;i++) {
             token.check();
-            if (i>=bones.size()) {
-                if (skeleton.names().get(i).startsWith(LegacyTransform.SCALE)) {
-                    colors[i]=-1;
-                    glow[i]=255;
-                    continue;
-                }
-                String prefix="anchor."+skeleton.names().get(i)+".";
-                String anchor=skeleton.names().get(i);
-                var overrides=doc.metadata().get("skeleton") instanceof JsonObject o?o:null;
-                String key=overrides!=null && overrides.containsKey(anchor)?anchor:anchor.replace("_overlay","")+"_all";
-                for(int j=0;j<3;j++) {
-                    s[i*3+j]=1;
-                    r[i*3+j]=(float)get.applyAsDouble(prefix+"rotation."+"xyz".charAt(j));
-                    t[i*3+j]=(float)get.applyAsDouble(prefix+"position."+"xyz".charAt(j));
-                    if (overrides!=null && overrides.containsKey(key))
-                        t[i*3+j]+=(float)((axis(overrides,key,j,0,get)+(j==1?24:0))/16-skeleton.pivot(i,j));
-                }
+            String boneName=skeleton.names().get(i);
+            if (boneName.startsWith(LegacyTransform.SCALE)) {
                 colors[i]=-1;
                 glow[i]=255;
                 continue;
             }
+            String prefix="anchor."+boneName+".";
+            var overrides=doc.metadata().get("skeleton") instanceof JsonObject o?o:null;
+            String key=overrides!=null && overrides.containsKey(boneName)?boneName:boneName.replace("_overlay","")+"_all";
+            for(int j=0;j<3;j++) {
+                s[i*3+j]=1;
+                r[i*3+j]=(float)get.applyAsDouble(prefix+"rotation."+"xyz".charAt(j));
+                t[i*3+j]=(float)get.applyAsDouble(prefix+"position."+"xyz".charAt(j));
+                if (overrides!=null && overrides.containsKey(key))
+                    t[i*3+j]+=(float)((axis(overrides,key,j,0,get)+(j==1?24:0))/16-skeleton.pivot(i,j));
+            }
+            // Publish anchor channels in CPM author units for child expressions (e.g. left_arm.ry).
+            env.putIfAbsent(boneName+".rx",-Math.toDegrees(r[i*3]));
+            env.putIfAbsent(boneName+".ry",-Math.toDegrees(r[i*3+1]));
+            env.putIfAbsent(boneName+".rz",Math.toDegrees(r[i*3+2]));
+            env.putIfAbsent(boneName+".tx",t[i*3]*16d);
+            env.putIfAbsent(boneName+".ty",t[i*3+1]*16d);
+            env.putIfAbsent(boneName+".tz",t[i*3+2]*16d);
+            env.putIfAbsent(boneName+".sx",1d);
+            env.putIfAbsent(boneName+".sy",1d);
+            env.putIfAbsent(boneName+".sz",1d);
+            env.putIfAbsent(boneName+".visible",1d);
+            colors[i]=-1;
+            glow[i]=255;
+        }
+        // Pass 2: evaluate authored bones in declaration order (siblings with scale wrappers stay ordered).
+        for (int i=0;i<bones.size();i++) {
+            token.check();
             var bone=(JsonObject)bones.get(i);
+            String boneName=skeleton.names().get(i);
             int parent=skeleton.parent(i);
+            double[] authorPos=new double[3], authorRot=new double[3], authorScale={1,1,1};
             for (int j=0;j<3;j++) {
                 double bind=skeleton.pivot(i,j)-(parent<0?0:skeleton.pivot(parent,j));
-                t[i*3+j]=(float)(axis(bone,"position",j,0,get)/16-bind);
-                r[i*3+j]=(float)Math.toRadians(axis(bone,"rotation",j==2?2:1-j,0,get));
+                authorPos[j]=axis(bone,"position",j,0,get);
+                t[i*3+j]=(float)(authorPos[j]/16-bind);
+                authorRot[j]=axis(bone,"rotation",j==2?2:1-j,0,get);
+                r[i*3+j]=(float)Math.toRadians(authorRot[j]);
                 s[i*3+j]=1;
-                if (bone.containsKey("scale")) s[parent*3+j]=(float)axis(bone,"scale",j,1,get);
+                if (bone.containsKey("scale")) {
+                    authorScale[j]=axis(bone,"scale",j,1,get);
+                    s[parent*3+j]=(float)authorScale[j];
+                }
                 colors[i]|=rgba(axis(bone,"color",j,1,get))<<(8*j);
             }
             if (bone.get("physics") instanceof JsonArray physics && !physics.values().isEmpty()) {
@@ -221,7 +241,8 @@ public final class LegacySession implements AutoCloseable {
                     var state=springs.getOrDefault(index,new Spring(Math.toDegrees(r[index]),0));
                     if (advance) state=state.advance(Math.toDegrees(r[index]),params,j==2?2:1-j);
                     nextSprings.put(index,state);
-                    r[index]=(float)Math.toRadians(state.position());
+                    authorRot[j]=state.position();
+                    r[index]=(float)Math.toRadians(authorRot[j]);
                 }
             }
             r[i*3]=-r[i*3];
@@ -230,6 +251,16 @@ public final class LegacySession implements AutoCloseable {
             colors[i]|=rgba(channel(bone.get("alpha"),1,get))<<24;
             hidden[i]=channel(bone.get("visible"),1,get)==0;
             glow[i]=channel(bone.get("emissive"),0,get)!=0?15:255;
+            env.put(boneName+".rx",authorRot[0]);
+            env.put(boneName+".ry",authorRot[1]);
+            env.put(boneName+".rz",authorRot[2]);
+            env.put(boneName+".tx",authorPos[0]);
+            env.put(boneName+".ty",authorPos[1]);
+            env.put(boneName+".tz",authorPos[2]);
+            env.put(boneName+".sx",authorScale[0]);
+            env.put(boneName+".sy",authorScale[1]);
+            env.put(boneName+".sz",authorScale[2]);
+            env.put(boneName+".visible",hidden[i]?0d:1d);
         }
         var selected=new LinkedHashMap<Integer,Optional<ResourceKey>>();
         selectors.forEach((index,selector)->{

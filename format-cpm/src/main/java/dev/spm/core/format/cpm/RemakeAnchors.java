@@ -19,7 +19,9 @@ final class RemakeAnchors {
         if (name.equals("body")) return new double[]{0,param(p,"body_pivot_height",quad?11:24),param(p,"body_offset",quad?2:0)};
         if (type.equals("slime")) return null;
         if (name.equals("head")) return new double[]{0,param(p,"head_pivot_height",quad?12:24),param(p,"head_offset",quad?-6:0)};
-        double side=name.startsWith("left_")?1:-1;
+        // Bedrock JSON uses +X=left, -X=right; BedrockJsonImporter negates X into Core space
+        // (-X=left, +X=right). CpmGeometry copies anchor pivots directly into Core space, so match it.
+        double side=name.startsWith("left_")?-1:1;
         if (quad) {
             if (!name.matches("(left|right)_(front|back)_leg")) return null;
             double z=param(p,"leg_offset",1)+(name.contains("_front_")?param(p,"body_length",12):0);
