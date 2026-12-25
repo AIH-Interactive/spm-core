@@ -97,6 +97,7 @@ jobs:
             native_target: ''
           - label: native-17-windows-x86
             runner: windows-2025
+            distribution: zulu
             java: '17'
             java_arch: x86
             compiler_arch: x64
@@ -108,6 +109,7 @@ jobs:
             native_target: x86_64-unknown-linux-gnu
           - label: native-25-linux-arm64
             runner: ubuntu-24.04-arm
+            distribution: zulu
             java: '25'
             java_arch: aarch64
             native_target: aarch64-unknown-linux-gnu
